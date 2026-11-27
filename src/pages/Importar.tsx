@@ -14,6 +14,14 @@ type Estado =
   | { paso: "importando"; hoja: HojaLeida; hechas: number }
   | { paso: "listo"; hoja: HojaLeida; resultado: ResultadoLote; interrumpido?: string };
 
+/** Corta la espera si una promesa no responde (para no dejar la pantalla colgada). */
+function conLimite<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error("tiempo")), ms);
+    p.then((v) => { window.clearTimeout(t); resolve(v); }, (e: unknown) => { window.clearTimeout(t); reject(e); });
+  });
+}
+
 export function Importar() {
   const { recargarCatalogos } = useSesion();
   const [estado, setEstado] = useState<Estado>({ paso: "elegir" });
@@ -29,12 +37,17 @@ export function Importar() {
     }
     setEstado({ paso: "leyendo" });
     try {
-      const { readSheet } = await import("read-excel-file/browser");
-      const datos = await readSheet(archivo);
+      // Versión "universal": lee en la misma página. La versión "browser" crea un worker desde un blob:
+      // y la política de seguridad (CSP) lo bloquea, con lo que se quedaba esperando para siempre.
+      const { readSheet } = await import("read-excel-file/universal");
+      const contenido = await archivo.arrayBuffer();
+      const datos = await conLimite(readSheet(contenido), 120_000);
       const hoja = leerHoja(datos);
       setEstado({ paso: "revisar", archivo: archivo.name, hoja });
     } catch (e) {
-      setError(e instanceof FormatoNoReconocido ? e.message : "No se pudo leer el Excel. Verificá que sea el reporte exportado, sin modificar.");
+      setError(e instanceof FormatoNoReconocido ? e.message
+        : e instanceof Error && e.message === "tiempo" ? "El Excel tardó demasiado en leerse. Probá de nuevo desde una computadora."
+        : "No se pudo leer el Excel. Verificá que sea el reporte exportado, sin modificar.");
       setEstado({ paso: "elegir" });
     }
   }
