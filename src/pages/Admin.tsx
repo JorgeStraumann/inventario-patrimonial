@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import { useSesion, type Categoria } from "../hooks/sesion";
 import { Cargando, useAviso } from "../components/ui";
 import { actualizarUsuario, guardarCategoria, listarUsuarios } from "../lib/datos";
@@ -7,7 +8,8 @@ import { mensajeError } from "../lib/supabase";
 import { ROLES, type Rol, type UsuarioAdmin } from "../lib/tipos";
 
 export function Admin() {
-  const [pestana, setPestana] = useState<"usuarios" | "categorias">("usuarios");
+  const [params] = useSearchParams();
+  const [pestana, setPestana] = useState<"usuarios" | "categorias">(params.get("seccion") === "categorias" ? "categorias" : "usuarios");
   return (
     <section className="view">
       <div className="segmented" role="tablist">

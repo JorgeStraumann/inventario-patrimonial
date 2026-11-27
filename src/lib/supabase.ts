@@ -15,7 +15,7 @@ export const supabase: SupabaseClient = createClient(url ?? "http://localhost", 
 export function mensajeError(e: unknown): string {
   const msg = typeof e === "object" && e !== null && "message" in e ? String((e as { message: unknown }).message) : "";
   const code = typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : "";
-  if (code === "23505") return "Ya existe un bien con ese número.";
+  if (code === "23505") return /categorias/.test(msg) ? "Ya existe una categoría con ese nombre." : "Ya existe un bien con ese número.";
   if (code === "42501" || /row-level security/i.test(msg)) return "No tenés permiso para hacer esto.";
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return "Sin conexión. Revisá la red y probá de nuevo.";
   if (/Invalid login credentials/i.test(msg)) return "Email o contraseña incorrectos.";

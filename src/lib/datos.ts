@@ -269,10 +269,15 @@ export async function actualizarUsuario(id: string, cambios: { nombre?: string; 
 
 // ---------- categorías (admin) ----------
 
-export async function guardarCategoria(c: { id?: string; nombre: string; campos: unknown; activa: boolean }): Promise<void> {
+/** Crea o actualiza una categoría y devuelve su id. */
+export async function guardarCategoria(c: { id?: string; nombre: string; campos: unknown; activa: boolean }): Promise<string> {
   const fila = { nombre: c.nombre.trim(), campos: c.campos, activa: c.activa };
-  const { error } = c.id
-    ? await supabase.from("categorias").update(fila).eq("id", c.id)
-    : await supabase.from("categorias").insert(fila);
+  if (c.id) {
+    const { error } = await supabase.from("categorias").update(fila).eq("id", c.id);
+    if (error) throw error;
+    return c.id;
+  }
+  const { data, error } = await supabase.from("categorias").insert(fila).select("id").single();
   if (error) throw error;
+  return (data as unknown as { id: string }).id;
 }

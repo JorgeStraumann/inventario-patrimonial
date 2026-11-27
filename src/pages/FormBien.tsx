@@ -4,7 +4,7 @@ import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
 import { BotonConfirmar, Cargando, Etiqueta, useAviso, useUrlsFotos } from "../components/ui";
-import { actualizarBien, borrarFoto, buscarBienes, crearBien, obtenerBien, ponerPortada, subirFoto } from "../lib/datos";
+import { actualizarBien, borrarFoto, buscarBienes, crearBien, guardarCategoria, obtenerBien, ponerPortada, subirFoto } from "../lib/datos";
 import { normalizarAtributos, parsearAtributos } from "../lib/campos";
 import { canonNumero, esNumeroCompleto, extraerNumero, organismoDeNumero, ORGANISMO_A_LETRA, type CodigoOrganismo } from "../lib/numero";
 import { mensajeError } from "../lib/supabase";
@@ -65,7 +65,7 @@ export function FormBien() {
   const [params] = useSearchParams();
   const navegar = useNavigate();
   const avisar = useAviso();
-  const { categorias, organismos } = useSesion();
+  const { categorias, organismos, esAdmin, recargarCatalogos } = useSesion();
   const activas = useMemo(() => categorias.filter((c) => c.activa), [categorias]);
 
   const [bien, setBien] = useState<BienFila | null>(null);
@@ -80,6 +80,8 @@ export function FormBien() {
   const [duplicado, setDuplicado] = useState<string | null>(null);
   const [camara, setCamara] = useState(false);
   const inputNumero = useRef<HTMLInputElement>(null);
+  const [nuevaCategoria, setNuevaCategoria] = useState<string | null>(null);
+  const [creandoCategoria, setCreandoCategoria] = useState(false);
   const siguienteRef = useRef<"ficha" | "otro">("ficha");
   const nuevasRef = useRef<FotoNueva[]>([]);
   nuevasRef.current = nuevas;
@@ -256,6 +258,30 @@ export function FormBien() {
     }
   }
 
+  // Alta rápida de categoría sin salir del formulario (los datos propios se agregan después en Admin).
+  async function crearCategoriaRapida() {
+    const nombre = (nuevaCategoria ?? "").trim();
+    if (nombre.length < 2) return;
+    const existente = categorias.find((c) => c.nombre.toLowerCase() === nombre.toLowerCase());
+    if (existente) {
+      set("categoria_id", existente.id);
+      setNuevaCategoria(null);
+      return;
+    }
+    setCreandoCategoria(true);
+    try {
+      const id = await guardarCategoria({ nombre, campos: [], activa: true });
+      await recargarCatalogos();
+      set("categoria_id", id);
+      setNuevaCategoria(null);
+      avisar(`Categoría "${nombre}" creada`);
+    } catch (e) {
+      avisar(mensajeError(e));
+    } finally {
+      setCreandoCategoria(false);
+    }
+  }
+
   async function quitarExistente(f: FotoFila) {
     try {
       await borrarFoto(f);
@@ -334,6 +360,22 @@ export function FormBien() {
             <select id="f-categoria" value={v.categoria_id} onChange={(e) => set("categoria_id", e.target.value)}>
               {categorias.filter((c) => c.activa || c.id === v.categoria_id).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             </select>
+            {esAdmin && nuevaCategoria === null && (
+              <button type="button" className="link" onClick={() => setNuevaCategoria("")}>+ Crear otra categoría</button>
+            )}
+            {esAdmin && nuevaCategoria !== null && (
+              <div className="search-row">
+                <input type="text" autoFocus value={nuevaCategoria} placeholder="Ej. Silla, Escritorio, Monitor"
+                  aria-label="Nombre de la categoría nueva" onChange={(e) => setNuevaCategoria(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void crearCategoriaRapida(); } }} />
+                <button type="button" className="btn primary" disabled={creandoCategoria || (nuevaCategoria ?? "").trim().length < 2}
+                  onClick={() => void crearCategoriaRapida()}>Crear</button>
+                <button type="button" className="btn" onClick={() => setNuevaCategoria(null)}>Cancelar</button>
+              </div>
+            )}
+            {esAdmin && nuevaCategoria !== null && (
+              <span className="hint">Sus datos propios (medidas, modelo, etc.) se agregan después en Admin → Categorías.</span>
+            )}
           </div>
           <div className="field">
             <label htmlFor="f-estado">Estado</label>

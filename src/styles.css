@@ -225,3 +225,5 @@ legend { font-family: var(--f-display); font-weight: 700; padding: 0 6px; }
 @media (max-width: 560px) { .campo { grid-template-columns: minmax(0, 1fr); } }
 
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 50; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 9px; font-weight: 500; max-width: calc(100% - 32px); box-shadow: var(--shadow); }
+.link { border: 0; background: none; padding: 4px 0; color: var(--accent); font-weight: 600; cursor: pointer; justify-self: start; text-align: left; }
+.link:hover { text-decoration: underline; }
