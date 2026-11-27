@@ -18,7 +18,9 @@ Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · N
 1. En el proyecto de Supabase, abrí **SQL Editor → New query**, pegá el contenido de
    `supabase/migrations/20261127000001_esquema_inicial.sql` y tocá **Run**.
    (Con la CLI: `npx supabase link --project-ref <ref>` y `npx supabase db push`.)
-2. **Authentication → Sign In / Providers → Email:** desactivá **Allow new users to sign up**.
+2. **Authentication → Sign In / Providers:** en la sección **User Signups**, apagá **Allow new users to sign up**.
+   Ojo: el proveedor **Email** (más abajo, en *Auth Providers*) tiene que quedar **encendido**; si se apaga,
+   nadie puede entrar ("Email logins are disabled").
    Las cuentas las crea un administrador. Aunque alguien se registrara, su cuenta queda inactiva y no ve nada.
 3. Creá tu usuario: **Authentication → Users → Add user → Create new user** (email, contraseña, marcá *Auto Confirm User*).
 4. Hacete administrador en el **SQL Editor** (cambiá el email):
