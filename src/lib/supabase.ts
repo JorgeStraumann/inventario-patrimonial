@@ -19,7 +19,18 @@ export function mensajeError(e: unknown): string {
   if (code === "42501" || /row-level security/i.test(msg)) return "No tenés permiso para hacer esto.";
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return "Sin conexión. Revisá la red y probá de nuevo.";
   if (/Invalid login credentials/i.test(msg)) return "Email o contraseña incorrectos.";
+  if (/Email not confirmed/i.test(msg)) {
+    return "Tu email todavía no está confirmado. En Supabase → Authentication → Users, confirmá el usuario (o crealo de nuevo marcando Auto Confirm User).";
+  }
+  if (/secret API key|service_role/i.test(msg)) {
+    return "En Netlify se cargó la clave secreta de Supabase. Cambiá VITE_SUPABASE_ANON_KEY por la clave pública (anon o publishable), volvé a publicar y, por seguridad, regenerá la clave secreta en Supabase.";
+  }
+  if (/Invalid API key|No API key|apikey/i.test(msg)) {
+    return "La app no tiene bien configurada la clave de Supabase. Revisá la variable VITE_SUPABASE_ANON_KEY en Netlify y volvé a publicar.";
+  }
+  if (/rate limit|too many/i.test(msg)) return "Demasiados intentos seguidos. Esperá unos minutos y probá de nuevo.";
   // Mensajes propios de la base (triggers y funciones) ya vienen en español.
   if (/[áéíóúñ]|No (tenés|existe|podés)|Falta|letra/i.test(msg)) return msg;
-  return "Algo salió mal. Probá de nuevo en un momento.";
+  // Si no se reconoce, se muestra el detalle para poder diagnosticarlo.
+  return `Algo salió mal. Detalle: ${msg || code || "sin información"}`;
 }
