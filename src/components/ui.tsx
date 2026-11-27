@@ -55,6 +55,7 @@ export function FilaBien({ bien, urlFoto, categoria }: { bien: BienFila; urlFoto
           <Etiqueta numero={bien.numero} />
           <ChipOrganismo codigo={bien.organismo} />
           <PillEstado estado={bien.estado} />
+          {bien.detalle_ubicacion && <span className="situacion">{bien.detalle_ubicacion}</span>}
         </div>
         <div className={bien.ubicacion?.virtual || !ubic ? "row-loc sin-ubicar" : "row-loc"}>
           {bien.ubicacion?.virtual ? `Sin ubicar (${bien.ubicacion.nombre})` : ubic || "Sin ubicación"}

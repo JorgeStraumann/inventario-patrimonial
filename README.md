@@ -40,6 +40,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 |---|---|
 | `20261127000001_esquema_inicial.sql` | Tablas, roles, fotos, historial |
 | `20261128000001_datos_easy_management.sql` | Formatos de número del sistema anterior (11 y 15 dígitos, PA), marca/modelo/serie, lista de ubicaciones, importador |
+| `20261129000001_unidad_ejecutora_y_situacion.sql` | Unidad ejecutora propia, situación ("No se encontró en el lugar"...), sucursal, importador con modo "completar" |
 
 ### 2. Publicación (Netlify)
 
@@ -57,9 +58,11 @@ Para cada compañero: crealo en Supabase (**Authentication → Users → Add use
 
 ### 3b. Traer los datos de Easy Management
 
-1. En Easy Management: **Reportes → Todos los Activos desde 2017** → exportar a Excel.
+1. En Easy Management exportar a Excel **Todos los Activos desde 2017** y/o **Todos por Uni. Ejecutora** (uno por unidad:
+   CA, CSS, CRR). El segundo trae además sucursal, modelo, unidad ejecutora, situación y si tenía foto.
 2. En la app: **Admin → Importar**, elegir el Excel, revisar el resumen e **Importar**.
-   Unos 27.000 activos tardan pocos minutos. Se puede repetir: nunca duplica (por defecto no toca lo ya cargado).
+   Unos 27.000 activos tardan pocos minutos. Se puede repetir: nunca duplica. El modo recomendado, **completar**,
+   agrega lo nuevo y completa datos vacíos de lo existente sin mover nunca un bien de ubicación.
 3. Al final la app lista las filas con problemas (números mal escritos) y los números repetidos en dos activos, para corregir.
 
 - Los **tipos** pasan a ser categorías; los **depósitos**, ubicaciones ("NUBE INVENTARIOS" cuenta como *sin ubicar*);

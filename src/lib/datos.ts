@@ -98,6 +98,8 @@ export interface FiltrosListado {
   estado: string;
   /** id de ubicación, o "pendientes" para los que están sin ubicar (sin ubicación o en una virtual). */
   ubicacion: string;
+  unidad: string;
+  situacion: string;
 }
 
 /** Escapa los comodines de LIKE para buscar el texto tal cual. */
@@ -118,6 +120,8 @@ export async function listarBienes(f: FiltrosListado, desde: number, cantidad: n
   if (f.organismo) q = q.eq("organismo", f.organismo);
   if (f.categoria) q = q.eq("categoria_id", f.categoria);
   if (f.estado) q = q.eq("estado", f.estado);
+  if (f.unidad) q = q.eq("unidad_ejecutora", f.unidad);
+  if (f.situacion) q = q.eq("detalle_ubicacion", f.situacion);
   const texto = f.texto.trim().toLowerCase();
   if (texto) q = q.ilike("busqueda", `%${escaparLike(texto)}%`);
   const { data, error, count } = await q.order("numero").range(desde, desde + cantidad - 1)
@@ -174,6 +178,8 @@ function filaDesdeEntrada(e: BienEntrada) {
     modelo: e.modelo,
     serie: e.serie,
     ubicacion_id: e.ubicacion_id,
+    detalle_ubicacion: e.detalle_ubicacion,
+    unidad_ejecutora: e.unidad_ejecutora,
     responsable: e.responsable,
     estado: e.estado,
     atributos: e.atributos,
@@ -227,8 +233,10 @@ export interface ResultadoLote {
   errores: { fila: number | null; numero: string | null; motivo: string }[];
 }
 
-export async function importarLote(filas: FilaImportacion[], actualizar: boolean): Promise<ResultadoLote> {
-  const { data, error } = await supabase.rpc("importar_bienes", { p_filas: filas, p_actualizar: actualizar });
+export type ModoImportacion = "nuevos" | "completar" | "actualizar";
+
+export async function importarLote(filas: FilaImportacion[], modo: ModoImportacion): Promise<ResultadoLote> {
+  const { data, error } = await supabase.rpc("importar_bienes", { p_filas: filas, p_modo: modo });
   if (error) throw error;
   return data as unknown as ResultadoLote;
 }

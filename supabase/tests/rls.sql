@@ -2,6 +2,16 @@
 -- si algo no se cumple. Los usuarios y el primer bien los crea datos_20261127000001_esquema_inicial.sql.
 \set ON_ERROR_STOP on
 
+-- ---------- migración 3: unidad ejecutora y situación ----------
+do $$ begin
+  assert (select detalle_ubicacion from public.bienes where numero = 'S000000000004942') = 'NO SE ENCONTRO EN EL LUGAR',
+    'el código 03 pasa a la situación con nombre';
+  assert (select unidad_ejecutora from public.bienes where numero = 'S000000000004942') = 'CSS', 'unidad por prefijo S';
+  assert (select unidad_ejecutora from public.bienes where numero = 'A00000016812') = 'CA', 'unidad por prefijo A';
+  assert (select busqueda like '%no se encontro%' from public.bienes where numero = 'S000000000004942'), 'la situación entra en la búsqueda';
+end $$;
+delete from public.bienes where numero = 'S000000000004942';
+
 -- ---------- conversión de los datos de la primera versión ----------
 do $$ begin
   assert (select count(*) from public.perfiles where not activo) = 1, 'el usuario nuevo sigue inactivo';
@@ -195,10 +205,44 @@ begin
   assert (select marca from public.bienes where numero = 'S000000000005401') = 'GHM', 'sin actualizar, no toca lo existente';
 
   -- Segunda pasada con actualización: actualiza y no duplica.
-  r := public.importar_bienes('[{"fila": 9, "numero": "R00000006529", "tipo": "Monitor", "tipo_codigo": "86", "marca": "AOC", "ubicacion": "DEPOSITO DE INFORMATICA -1/29"}]'::jsonb, true);
+  r := public.importar_bienes('[{"fila": 9, "numero": "R00000006529", "tipo": "Monitor", "tipo_codigo": "86", "marca": "AOC", "ubicacion": "DEPOSITO DE INFORMATICA -1/29"}]'::jsonb, 'actualizar');
   assert (r ->> 'actualizados')::int = 1, 'actualiza: ' || r::text;
   assert (select marca from public.bienes where numero = 'R00000006529') = 'AOC', 'dato actualizado';
   assert (select count(*) from public.bienes where numero = 'R00000006529') = 1, 'sin duplicar';
+
+  -- Modo completar (reporte por unidad ejecutora): agrega lo nuevo, completa lo vacío, no mueve nada.
+  r := public.importar_bienes('[
+    {"fila": 20, "numero": "R00000006529", "tipo": "Monitor", "modelo": "VX2", "serie": "OTRA", "marca": "NO PISAR",
+     "ubicacion": "NUBE INVENTARIOS", "sucursal": "Palacio Legislativo", "unidad_ejecutora": "crr",
+     "detalle_ubicacion": "NO SE ENCONTRO EN EL LUGAR", "origen": {"imagen": "SI"}},
+    {"fila": 21, "numero": "S000000000005564", "tipo": "Escritorio", "tipo_codigo": "87", "ubicacion": "S82 SAS",
+     "sucursal": "Palacio Legislativo", "unidad_ejecutora": "CRR"}
+  ]'::jsonb, 'completar');
+  assert (r ->> 'insertados')::int = 1 and (r ->> 'actualizados')::int = 1, 'completar: ' || r::text;
+  assert (select modelo from public.bienes where numero = 'R00000006529') = 'VX2', 'completa el modelo vacío';
+  assert (select marca from public.bienes where numero = 'R00000006529') = 'AOC', 'no pisa la marca cargada';
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'R00000006529')
+    = 'DEPOSITO DE INFORMATICA -1/29', 'completar nunca mueve un bien';
+  assert (select detalle_ubicacion from public.bienes where numero = 'R00000006529') = 'NO SE ENCONTRO EN EL LUGAR', 'situación';
+  assert (select origen ->> 'imagen' from public.bienes where numero = 'R00000006529') = 'SI', 'suma datos de origen';
+  assert (select organismo || '/' || unidad_ejecutora from public.bienes where numero = 'S000000000005564') = 'CS/CRR',
+    'la unidad ejecutora del archivo puede no coincidir con el prefijo';
+  assert (select edificio from public.ubicaciones where nombre = 'S82 SAS') = 'Palacio Legislativo', 'sucursal como edificio';
+
+  r := public.importar_bienes('[{"fila": 21, "numero": "S000000000005564", "tipo": "Escritorio", "ubicacion": "S82 SAS", "unidad_ejecutora": "CRR", "origen": null}]'::jsonb, 'completar');
+  assert (r ->> 'omitidos')::int = 1, 'repetir completar no cambia nada: ' || r::text;
+  assert (select origen is null from public.bienes where numero = 'S000000000005564'), 'origen null no se guarda como JSON null';
+
+  -- Un código sin nombre conocido (RED) se reemplaza por el nombre que trae el reporte por unidad,
+  -- y se conserva el código original.
+  r := public.importar_bienes('[{"fila": 30, "numero": "A00000012345", "tipo": "Monitor", "ubicacion": "NUBE INVENTARIOS",
+    "detalle_ubicacion": "RED", "origen": {"codigo_ubicacion": "RED"}}]'::jsonb, 'nuevos');
+  r := public.importar_bienes('[{"fila": 31, "numero": "A00000012345", "tipo": "Monitor", "ubicacion": "NUBE INVENTARIOS",
+    "detalle_ubicacion": "REDES ELECTRICAS", "unidad_ejecutora": "CA",
+    "origen": {"codigo_ubicacion": "REDES ELECTRICAS", "imagen": "SI"}}]'::jsonb, 'completar');
+  assert (select detalle_ubicacion from public.bienes where numero = 'A00000012345') = 'REDES ELECTRICAS', 'código reemplazado por nombre';
+  assert (select origen from public.bienes where numero = 'A00000012345') = '{"codigo_ubicacion": "RED", "imagen": "SI"}'::jsonb,
+    'conserva el código y suma la foto';
 end $$;
 
 do $$ begin

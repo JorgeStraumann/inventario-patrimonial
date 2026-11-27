@@ -8,7 +8,7 @@ import { actualizarBien, borrarFoto, buscarBienes, cargarMarcas, crearBien, guar
 import { normalizarAtributos, parsearAtributos } from "../lib/campos";
 import { canonNumero, esNumeroCompleto, extraerNumero, organismoDeNumero, ORGANISMO_A_PREFIJO, type CodigoOrganismo } from "../lib/numero";
 import { mensajeError } from "../lib/supabase";
-import { ESTADOS, type BienFila, type Estado, type FotoFila } from "../lib/tipos";
+import { ESTADOS, SITUACIONES, UNIDADES, type BienFila, type Estado, type FotoFila } from "../lib/tipos";
 
 interface Valores {
   numero: string;
@@ -20,6 +20,9 @@ interface Valores {
   serie: string;
   /** Nombre de la ubicación (se busca o se crea al guardar). */
   ubicacion: string;
+  detalle_ubicacion: string;
+  /** Vacío = según el prefijo de la etiqueta (lo completa la base). */
+  unidad_ejecutora: string;
   responsable: string;
   estado: Estado;
   fecha_alta: string;
@@ -48,7 +51,7 @@ function vacio(categoriaPorDefecto: string): Valores {
   const r = recordados();
   return {
     numero: "", organismo: r.organismo ?? "", categoria_id: r.categoria_id ?? categoriaPorDefecto,
-    descripcion: "", marca: "", modelo: "", serie: "", ubicacion: r.ubicacion ?? "", responsable: "",
+    descripcion: "", marca: "", modelo: "", serie: "", ubicacion: r.ubicacion ?? "", detalle_ubicacion: "", unidad_ejecutora: "", responsable: "",
     estado: "bueno", fecha_alta: "", expediente: "", observaciones: "", qr_texto: "",
   };
 }
@@ -56,7 +59,8 @@ function vacio(categoriaPorDefecto: string): Valores {
 function desdeBien(b: BienFila): Valores {
   return {
     numero: b.numero, organismo: b.organismo, categoria_id: b.categoria_id, descripcion: b.descripcion,
-    marca: b.marca, modelo: b.modelo, serie: b.serie, ubicacion: b.ubicacion?.nombre ?? "", responsable: b.responsable, estado: b.estado,
+    marca: b.marca, modelo: b.modelo, serie: b.serie, ubicacion: b.ubicacion?.nombre ?? "", detalle_ubicacion: b.detalle_ubicacion,
+    unidad_ejecutora: b.unidad_ejecutora, responsable: b.responsable, estado: b.estado,
     fecha_alta: b.fecha_alta ?? "", expediente: b.expediente, observaciones: b.observaciones, qr_texto: b.qr_texto,
   };
 }
@@ -217,6 +221,8 @@ export function FormBien() {
         modelo: v.modelo.trim(),
         serie: v.serie.trim(),
         ubicacion_id,
+        detalle_ubicacion: v.detalle_ubicacion.trim(),
+        unidad_ejecutora: v.unidad_ejecutora,
         responsable: v.responsable.trim(),
         estado: v.estado,
         atributos: normalizarAtributos(categoria?.campos ?? [], attrs),
@@ -451,11 +457,26 @@ export function FormBien() {
           </div>
         </div>
         {editando && <p className="note">Si cambiás la ubicación acá queda como corrección. Para una mudanza usá "Registrar traslado" en la ficha.</p>}
+      
+        <div className="field">
+          <label htmlFor="f-detalle">Situación / detalle</label>
+          <input id="f-detalle" type="text" list="dl-situaciones" value={v.detalle_ubicacion}
+            onChange={(e) => set("detalle_ubicacion", e.target.value.toUpperCase())}
+            placeholder="Ej. NO SE ENCONTRO EN EL LUGAR, FUTURAS DONACIONES (opcional)" />
+          <datalist id="dl-situaciones">{SITUACIONES.map((x) => <option key={x} value={x} />)}</datalist>
+        </div>
       </fieldset>
 
       <fieldset>
         <legend>Administrativo</legend>
-        <div className="grid2">
+        <div className="grid3">
+          <div className="field">
+            <label htmlFor="f-unidad">Unidad ejecutora</label>
+            <select id="f-unidad" value={v.unidad_ejecutora} onChange={(e) => set("unidad_ejecutora", e.target.value)}>
+              <option value="">Según la etiqueta</option>
+              {Object.entries(UNIDADES).map(([k, t]) => <option key={k} value={k}>{t} ({k})</option>)}
+            </select>
+          </div>
           <div className="field">
             <label htmlFor="f-fecha">Fecha de alta / compra</label>
             <input id="f-fecha" type="date" value={v.fecha_alta} onChange={(e) => set("fecha_alta", e.target.value)} />

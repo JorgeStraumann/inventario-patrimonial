@@ -6,7 +6,7 @@ import { listarBienes, todosLosBienes, type FiltrosListado } from "../lib/datos"
 import { armarCsv } from "../lib/csv";
 import { mostrarAtributo, parsearAtributos } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
-import { ESTADOS, type BienFila } from "../lib/tipos";
+import { ESTADOS, SITUACIONES, UNIDADES, nombreUnidad, type BienFila } from "../lib/tipos";
 
 const SIN_UBICAR = "Sin ubicar (nube o sin lugar)";
 
@@ -23,6 +23,8 @@ export function Listado() {
     categoria: params.get("categoria") ?? "",
     estado: params.get("estado") ?? "",
     ubicacion: params.get("ubicacion") ?? "",
+    unidad: params.get("unidad") ?? "",
+    situacion: params.get("situacion") ?? "",
   };
   const [ubicTexto, setUbicTexto] = useState(() =>
     filtros.ubicacion === "pendientes" ? SIN_UBICAR : ubicaciones.find((u) => u.id === filtros.ubicacion)?.nombre ?? "");
@@ -95,8 +97,8 @@ export function Listado() {
       // Una columna por cada campo propio de las categorías.
       const camposExtra = categorias.flatMap((c) => c.campos.map((campo) => ({ cat: c.id, campo })));
       const etiquetasExtra = [...new Set(camposExtra.map((x) => x.campo.etiqueta))];
-      const encabezados = ["Número", "Organismo", "Categoría", "Descripción", "Marca / autor", "Modelo", "N° de serie", "Ubicación", "Piso",
-        "Edificio", "A cargo de", "Estado", "Fecha de alta", "Expediente / sol. de gasto", "Observaciones", ...etiquetasExtra,
+      const encabezados = ["Número", "Organismo", "Categoría", "Descripción", "Marca / autor", "Modelo", "N° de serie", "Ubicación", "Situación", "Piso",
+        "Edificio", "Unidad ejecutora", "A cargo de", "Estado", "Fecha de alta", "Expediente / sol. de gasto", "Observaciones", ...etiquetasExtra,
         "Código de ubicación anterior", "Fotos", "Última modificación"];
       const filasCsv = todos.map((b) => {
         const cat = categorias.find((c) => c.id === b.categoria_id);
@@ -107,8 +109,8 @@ export function Listado() {
         });
         const codigoAnterior = typeof b.origen?.codigo_ubicacion === "string" ? b.origen.codigo_ubicacion : "";
         return [b.numero, organismos.find((o) => o.codigo === b.organismo)?.nombre ?? b.organismo, cat?.nombre ?? "",
-          b.descripcion, b.marca, b.modelo, b.serie, b.ubicacion?.nombre ?? "", b.ubicacion?.piso ?? "", b.ubicacion?.edificio ?? "",
-          b.responsable, ESTADOS[b.estado], b.fecha_alta ?? "", b.expediente, b.observaciones, ...extra, codigoAnterior,
+          b.descripcion, b.marca, b.modelo, b.serie, b.ubicacion?.nombre ?? "", b.detalle_ubicacion, b.ubicacion?.piso ?? "", b.ubicacion?.edificio ?? "",
+          nombreUnidad(b.unidad_ejecutora), b.responsable, ESTADOS[b.estado], b.fecha_alta ?? "", b.expediente, b.observaciones, ...extra, codigoAnterior,
           b.bien_fotos?.length ?? 0, new Date(b.actualizado_en).toLocaleString("es-UY")];
       });
       const blob = new Blob([armarCsv(encabezados, filasCsv)], { type: "text/csv;charset=utf-8" });
@@ -145,6 +147,14 @@ export function Listado() {
           <select value={filtros.organismo} onChange={(e) => cambiar("organismo", e.target.value)} aria-label="Organismo">
             <option value="">Todos los organismos</option>
             {organismos.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre_corto} ({o.prefijo})</option>)}
+          </select>
+          <select value={filtros.unidad} onChange={(e) => cambiar("unidad", e.target.value)} aria-label="Unidad ejecutora">
+            <option value="">Todas las unidades ejecutoras</option>
+            {Object.entries(UNIDADES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          </select>
+          <select value={filtros.situacion} onChange={(e) => cambiar("situacion", e.target.value)} aria-label="Situación">
+            <option value="">Cualquier situación</option>
+            {SITUACIONES.map((x) => <option key={x} value={x}>{x.charAt(0) + x.slice(1).toLowerCase()}</option>)}
           </select>
           <select value={filtros.categoria} onChange={(e) => cambiar("categoria", e.target.value)} aria-label="Categoría">
             <option value="">Todas las categorías</option>

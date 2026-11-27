@@ -1,8 +1,17 @@
 import { useRef, useState } from "react";
 import { useSesion } from "../hooks/sesion";
-import { importarLote, type ResultadoLote } from "../lib/datos";
+import { importarLote, type ModoImportacion, type ResultadoLote } from "../lib/datos";
 import { FormatoNoReconocido, leerHoja, type HojaLeida } from "../lib/importar";
 import { mensajeError } from "../lib/supabase";
+import { nombreUnidad } from "../lib/tipos";
+
+const MODOS: { valor: ModoImportacion; titulo: string; detalle: string }[] = [
+  { valor: "completar", titulo: "Agregar los nuevos y completar datos que falten (recomendado)",
+    detalle: "En los que ya existen completa lo vacío (modelo, serie, situación…) y toma la unidad ejecutora del archivo. Nunca cambia una ubicación ya cargada." },
+  { valor: "nuevos", titulo: "Solo agregar los nuevos", detalle: "Los que ya existen quedan exactamente como están." },
+  { valor: "actualizar", titulo: "Agregar los nuevos y pisar los existentes con el Excel",
+    detalle: "Ojo: si un bien se trasladó en la app, vuelve a la ubicación del Excel. Usalo solo mientras se siga trabajando en el sistema anterior." },
+];
 
 // Tandas chicas: cada una corre en la base en ~1 segundo, lejos del límite de tiempo de la API.
 const TAMANO_LOTE = 200;
@@ -25,7 +34,7 @@ function conLimite<T>(p: Promise<T>, ms: number): Promise<T> {
 export function Importar() {
   const { recargarCatalogos } = useSesion();
   const [estado, setEstado] = useState<Estado>({ paso: "elegir" });
-  const [actualizar, setActualizar] = useState(false);
+  const [modo, setModo] = useState<ModoImportacion>("completar");
   const [error, setError] = useState<string | null>(null);
   const cancelar = useRef(false);
 
@@ -66,11 +75,11 @@ export function Importar() {
       try {
         let r: ResultadoLote;
         try {
-          r = await importarLote(lote, actualizar);
+          r = await importarLote(lote, modo);
         } catch {
           // Un corte de red momentáneo: se reintenta una vez.
           await new Promise((res) => setTimeout(res, 2000));
-          r = await importarLote(lote, actualizar);
+          r = await importarLote(lote, modo);
         }
         total.insertados += r.insertados;
         total.actualizados += r.actualizados;
@@ -93,7 +102,8 @@ export function Importar() {
       {(estado.paso === "elegir" || estado.paso === "leyendo") && (
         <>
           <ol className="pasos">
-            <li>En Easy Management: <b>Reportes → Todos los Activos desde 2017</b> y exportalo a Excel.</li>
+            <li>En Easy Management exportá a Excel el reporte <b>Todos los Activos desde 2017</b> o
+              <b>Todos por Uni. Ejecutora</b> (uno por unidad). Sirven los dos.</li>
             <li>Elegí ese archivo acá. Se lee en tu navegador y te muestro un resumen antes de cargar nada.</li>
           </ol>
           <p className="note">
@@ -116,18 +126,21 @@ export function Importar() {
             <div className="kv-row"><dt>Bienes para importar</dt><dd>{estado.hoja.filas.length.toLocaleString("es-UY")}</dd></div>
             <div className="kv-row"><dt>Categorías distintas</dt><dd>{new Set(estado.hoja.filas.map((f) => f.tipo)).size}</dd></div>
             <div className="kv-row"><dt>Ubicaciones distintas</dt><dd>{new Set(estado.hoja.filas.map((f) => f.ubicacion.toLowerCase())).size}</dd></div>
+            <div className="kv-row"><dt>Unidad ejecutora</dt><dd>{[...new Set(estado.hoja.filas.map((f) => f.unidad_ejecutora).filter(Boolean))].map(nombreUnidad).join(", ") || "No viene en este reporte"}</dd></div>
+            <div className="kv-row"><dt>Con foto en el sistema anterior</dt><dd>{estado.hoja.filas.filter((f) => f.origen?.imagen === "SI").length.toLocaleString("es-UY")}</dd></div>
             <div className="kv-row"><dt>Números repetidos</dt><dd>{estado.hoja.repetidos.length} (se importa solo la primera fila de cada uno)</dd></div>
             <div className="kv-row"><dt>Filas sin número</dt><dd>{estado.hoja.sinNumero.length} (no se importan)</dd></div>
           </dl>
           <Repetidos hoja={estado.hoja} />
-          <label className="check">
-            <input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} />
-            Actualizar también los bienes que ya existen en la app (descripción, marca, serie, categoría y ubicación)
-          </label>
-          {actualizar && (
-            <p className="note aviso">Ojo: si un bien se trasladó en la app, vuelve a la ubicación que dice el Excel.
-              Usalo solo mientras se siga trabajando en el sistema anterior.</p>
-          )}
+          <fieldset className="modos">
+            <legend>Qué hacer con los bienes que ya están en la app</legend>
+            {MODOS.map((m) => (
+              <label key={m.valor} className="modo">
+                <input type="radio" name="modo" checked={modo === m.valor} onChange={() => setModo(m.valor)} />
+                <span><b>{m.titulo}</b><br /><span className={m.valor === "actualizar" ? "note aviso" : "note"}>{m.detalle}</span></span>
+              </label>
+            ))}
+          </fieldset>
           <div className="actions">
             <button type="button" className="btn primary" onClick={() => void importar(estado.hoja)}>
               Importar {estado.hoja.filas.length.toLocaleString("es-UY")} bienes
@@ -151,7 +164,7 @@ export function Importar() {
           {estado.interrumpido ? <p className="err-text" role="alert">{estado.interrumpido}</p> : <div className="banner">Importación terminada.</div>}
           <dl className="kv">
             <div className="kv-row"><dt>Nuevos</dt><dd>{estado.resultado.insertados.toLocaleString("es-UY")}</dd></div>
-            <div className="kv-row"><dt>Actualizados</dt><dd>{estado.resultado.actualizados.toLocaleString("es-UY")}</dd></div>
+            <div className="kv-row"><dt>{modo === "completar" ? "Completados" : "Actualizados"}</dt><dd>{estado.resultado.actualizados.toLocaleString("es-UY")}</dd></div>
             <div className="kv-row"><dt>Ya existían (sin cambios)</dt><dd>{estado.resultado.omitidos.toLocaleString("es-UY")}</dd></div>
             <div className="kv-row"><dt>Con error</dt><dd>{estado.resultado.errores.length}</dd></div>
           </dl>

@@ -1,7 +1,10 @@
-// Lectura del reporte "Todos los Activos" exportado de Easy Management (sistema anterior).
-// El Excel trae unas filas de título y después la fila de encabezados:
-// NOMBRE DEL TIPO | ID DEL TIPO | ID DE ACTIVO | DESCRIPCION | MARCA | SERIE | UBICACION | DEPOSITO
-// "DEPOSITO" es el lugar físico; "UBICACION" es un código corto que se conserva como dato anterior.
+// Lectura de los reportes exportados de Easy Management (sistema anterior). Traen unas filas de título
+// y después la fila de encabezados. Se aceptan dos formatos:
+//  * "Todos los Activos": NOMBRE DEL TIPO | ID DEL TIPO | ID DE ACTIVO | DESCRIPCION | MARCA | SERIE | UBICACION | DEPOSITO
+//  * "Todos por Uni. Ejecutora": TIPO | ID | SERIE | DESCRIPCION | MARCA | MODELO | SUCURSAL | DEPOSITO | UBICACION |
+//    UNI.EJECUTORA | IMAGEN
+// "DEPOSITO" es el lugar físico. "UBICACION" es la situación ("NO SE ENCONTRO EN EL LUGAR"...), que en el
+// primer formato viene como código (03, DONA, ESTA...).
 
 export type Celda = string | number | boolean | Date | null | undefined | unknown;
 
@@ -12,8 +15,12 @@ export interface FilaImportacion {
   tipo_codigo: string;
   descripcion: string;
   marca: string;
+  modelo: string;
   serie: string;
   ubicacion: string;
+  sucursal: string;
+  unidad_ejecutora: string;
+  detalle_ubicacion: string;
   origen: Record<string, string> | null;
 }
 
@@ -31,13 +38,41 @@ export interface HojaLeida {
 const COLUMNAS = {
   tipo: ["NOMBRE DEL TIPO", "TIPO"],
   tipo_codigo: ["ID DEL TIPO"],
-  numero: ["ID DE ACTIVO", "NUMERO", "NÚMERO"],
+  numero: ["ID DE ACTIVO", "ID", "NUMERO", "NÚMERO"],
   descripcion: ["DESCRIPCION", "DESCRIPCIÓN"],
   marca: ["MARCA"],
+  modelo: ["MODELO"],
   serie: ["SERIE", "N° DE SERIE"],
   codigo_ubicacion: ["UBICACION", "UBICACIÓN"],
   deposito: ["DEPOSITO", "DEPÓSITO"],
+  sucursal: ["SUCURSAL"],
+  unidad: ["UNI.EJECUTORA", "UNI. EJECUTORA", "UNIDAD EJECUTORA"],
+  imagen: ["IMAGEN"],
 } as const;
+
+/** Códigos de "UBICACION" del primer reporte y su nombre (igual que situacion_por_codigo en la base). */
+const SITUACION_POR_CODIGO: Readonly<Record<string, string>> = {
+  "03": "NO SE ENCONTRO EN EL LUGAR",
+  DONA: "FUTURAS DONACIONES",
+  ESTA: "ESTACION DE TRABAJO",
+  "2": "MAL INGRESADO",
+  "1": "ETIQUETA ROTA",
+  "01": "VIGILANCIA ANEXO",
+  S33A: "CONSERVACION EDILICIA",
+};
+
+export function situacionDe(valor: string): string {
+  const v = valor.trim().toUpperCase();
+  return SITUACION_POR_CODIGO[v] ?? v;
+}
+
+const MINUSCULAS = new Set(["de", "del", "la", "las", "los", "y", "e"]);
+
+/** "PALACIO LEGISLATIVO " → "Palacio Legislativo". */
+export function titulo(s: string): string {
+  return s.replace(/\s+/g, " ").trim().toLowerCase().split(" ")
+    .map((w, i) => (i > 0 && MINUSCULAS.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+}
 
 type Columna = keyof typeof COLUMNAS;
 
@@ -60,9 +95,12 @@ export function nombreCategoria(s: string): string {
 export class FormatoNoReconocido extends Error {}
 
 export function leerHoja(datos: Celda[][]): HojaLeida {
-  const idxEncabezado = datos.findIndex((fila) => fila.some((c) => normalizarEncabezado(c) === "ID DE ACTIVO"));
+  const idxEncabezado = datos.findIndex((fila) => {
+    const h = fila.map(normalizarEncabezado);
+    return h.includes("ID DE ACTIVO") || (h.includes("ID") && h.includes("TIPO"));
+  });
   if (idxEncabezado < 0) {
-    throw new FormatoNoReconocido("No encontré la columna \"ID DE ACTIVO\". Exportá el reporte \"Todos los Activos\" de Easy Management.");
+    throw new FormatoNoReconocido("No encontré la columna del número (\"ID DE ACTIVO\" o \"ID\"). Exportá el reporte \"Todos los Activos\" o \"Todos por Uni. Ejecutora\" de Easy Management.");
   }
   const encabezado = (datos[idxEncabezado] ?? []).map(normalizarEncabezado);
   const pos = {} as Record<Columna, number>;
@@ -91,6 +129,9 @@ export function leerHoja(datos: Celda[][]): HojaLeida {
     }
     vistos.set(clave, [nroFila]);
     const codigoUbicacion = valor(fila, "codigo_ubicacion");
+    const origen: Record<string, string> = {};
+    if (codigoUbicacion) origen.codigo_ubicacion = codigoUbicacion;
+    if (valor(fila, "imagen").toUpperCase() === "SI") origen.imagen = "SI";
     filas.push({
       fila: nroFila,
       numero,
@@ -98,9 +139,13 @@ export function leerHoja(datos: Celda[][]): HojaLeida {
       tipo_codigo: valor(fila, "tipo_codigo"),
       descripcion: valor(fila, "descripcion"),
       marca: valor(fila, "marca"),
+      modelo: valor(fila, "modelo"),
       serie: valor(fila, "serie"),
       ubicacion: valor(fila, "deposito"),
-      origen: codigoUbicacion ? { codigo_ubicacion: codigoUbicacion } : null,
+      sucursal: titulo(valor(fila, "sucursal")),
+      unidad_ejecutora: valor(fila, "unidad").toUpperCase(),
+      detalle_ubicacion: codigoUbicacion ? situacionDe(codigoUbicacion) : "",
+      origen: Object.keys(origen).length ? origen : null,
     });
   });
 

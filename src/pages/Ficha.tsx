@@ -5,7 +5,7 @@ import { BotonConfirmar, Cargando, ChipOrganismo, Etiqueta, PillEstado, Selector
 import { borrarBien, cargarMovimientos, nombresDe, obtenerBien, trasladarBien } from "../lib/datos";
 import { mostrarAtributo, parsearAtributos } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
-import { textoUbicacion, type BienFila, type Movimiento } from "../lib/tipos";
+import { nombreUnidad, textoUbicacion, type BienFila, type Movimiento } from "../lib/tipos";
 
 const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-UY", { dateStyle: "medium", timeStyle: "short" });
 const fmtDia = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-UY", { dateStyle: "medium" });
@@ -71,14 +71,17 @@ export function Ficha() {
 
   const ubic = bien.ubicacion;
   const codigoAnterior = typeof bien.origen?.codigo_ubicacion === "string" ? bien.origen.codigo_ubicacion : "";
+  const fotoEnSistemaAnterior = bien.origen?.imagen === "SI" && fotos.length === 0;
   const datos: [string, string][] = [
-    ["Organismo", organismo?.nombre ?? bien.organismo],
+    ["Organismo (etiqueta)", organismo?.nombre ?? bien.organismo],
+    ["Unidad ejecutora", nombreUnidad(bien.unidad_ejecutora)],
     ["Categoría", categoria?.nombre ?? ""],
     ["Descripción", bien.descripcion],
     ["Marca / autor", bien.marca],
     ["Modelo", bien.modelo],
     ["N° de serie", bien.serie],
     ["Ubicación", ubic?.nombre ?? ""],
+    ["Situación", bien.detalle_ubicacion],
     ["Piso", ubic?.piso ?? ""],
     ["Edificio", ubic?.edificio ?? ""],
     ["A cargo de", bien.responsable],
@@ -86,7 +89,7 @@ export function Ficha() {
     ["Fecha de alta", bien.fecha_alta ? fmtDia(bien.fecha_alta) : ""],
     ["Expediente / sol. de gasto", bien.expediente],
     ["Observaciones", bien.observaciones],
-    ["Código de ubicación (sistema anterior)", codigoAnterior],
+    ["Código de ubicación (sistema anterior)", codigoAnterior !== bien.detalle_ubicacion ? codigoAnterior : ""],
   ];
 
   return (
@@ -104,6 +107,7 @@ export function Ficha() {
         <div className={ubic?.virtual || !ubic ? "loc-big sin-ubicar" : "loc-big"}>
           {ubic?.virtual ? `Sin ubicar — ${ubic.nombre}` : textoUbicacion(ubic) || "Sin ubicación cargada"}
         </div>
+        {bien.detalle_ubicacion && <div><span className="situacion">{bien.detalle_ubicacion}</span></div>}
         {bien.responsable && <div className="muted">A cargo de {bien.responsable}</div>}
       </div>
 
@@ -123,7 +127,9 @@ export function Ficha() {
           )}
         </div>
       ) : (
-        <div className="nophoto">Este bien todavía no tiene foto.</div>
+        <div className="nophoto">
+          {fotoEnSistemaAnterior ? "Este bien tiene foto en el sistema anterior, pero todavía no en esta app." : "Este bien todavía no tiene foto."}
+        </div>
       )}
 
       {(puedeEditar || esAdmin) && (

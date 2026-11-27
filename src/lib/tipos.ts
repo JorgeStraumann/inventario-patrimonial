@@ -10,6 +10,25 @@ export const ESTADOS: Readonly<Record<Estado, string>> = {
   baja: "Dado de baja",
 };
 
+/** Unidades ejecutoras del sistema anterior. */
+export const UNIDADES: Readonly<Record<string, string>> = {
+  CA: "Comisión Administrativa",
+  CSS: "Cámara de Senadores",
+  CRR: "Cámara de Representantes",
+};
+
+/** Situaciones que se usaban en el sistema anterior (campo "Ubicación"). */
+export const SITUACIONES = [
+  "NO SE ENCONTRO EN EL LUGAR",
+  "FUTURAS DONACIONES",
+  "ESTACION DE TRABAJO",
+  "MAL INGRESADO",
+  "ETIQUETA ROTA",
+  "CONSERVACION EDILICIA",
+];
+
+export const nombreUnidad = (codigo: string) => UNIDADES[codigo] ?? codigo;
+
 export const ROLES: Readonly<Record<Rol, string>> = {
   admin: "Administrador",
   editor: "Editor",
@@ -64,6 +83,8 @@ export interface BienFila {
   serie: string;
   ubicacion_id: string | null;
   ubicacion?: UbicacionResumen | null;
+  detalle_ubicacion: string;
+  unidad_ejecutora: string;
   responsable: string;
   estado: Estado;
   atributos: unknown;
@@ -111,6 +132,8 @@ export interface BienEntrada {
   modelo: string;
   serie: string;
   ubicacion_id: string;
+  detalle_ubicacion: string;
+  unidad_ejecutora: string;
   responsable: string;
   estado: Estado;
   atributos: Record<string, string | number>;
