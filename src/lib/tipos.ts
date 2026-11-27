@@ -18,7 +18,7 @@ export const ROLES: Readonly<Record<Rol, string>> = {
 
 export interface Organismo {
   codigo: CodigoOrganismo;
-  letra: string;
+  prefijo: string;
   nombre: string;
   nombre_corto: string;
 }
@@ -28,7 +28,24 @@ export interface CategoriaFila {
   nombre: string;
   campos: unknown;
   activa: boolean;
+  codigo_externo: string | null;
 }
+
+/** Texto de una ubicación para mostrar: "137 PRESIDENCIA CCRR · 1er piso · Palacio Legislativo". */
+export function textoUbicacion(u: Pick<Ubicacion, "nombre" | "piso" | "edificio"> | null | undefined): string {
+  return u ? [u.nombre, u.piso, u.edificio].filter(Boolean).join(" · ") : "";
+}
+
+export interface Ubicacion {
+  id: string;
+  nombre: string;
+  edificio: string;
+  piso: string;
+  virtual: boolean;
+  activa: boolean;
+}
+
+export type UbicacionResumen = Pick<Ubicacion, "id" | "nombre" | "edificio" | "piso" | "virtual">;
 
 export interface FotoFila {
   id: string;
@@ -42,12 +59,15 @@ export interface BienFila {
   organismo: CodigoOrganismo;
   categoria_id: string;
   descripcion: string;
-  edificio: string;
-  piso: string;
-  despacho: string;
+  marca: string;
+  modelo: string;
+  serie: string;
+  ubicacion_id: string | null;
+  ubicacion?: UbicacionResumen | null;
   responsable: string;
   estado: Estado;
   atributos: unknown;
+  origen: Record<string, unknown> | null;
   fecha_alta: string | null;
   expediente: string;
   observaciones: string;
@@ -62,10 +82,9 @@ export interface BienFila {
 export interface Movimiento {
   id: number;
   fecha: string;
-  tipo: "alta" | "traslado" | "correccion";
-  edificio: string;
-  piso: string;
-  despacho: string;
+  tipo: "alta" | "traslado" | "correccion" | "importacion";
+  ubicacion_id: string | null;
+  ubicacion_nombre: string;
   responsable: string;
   nota: string;
   usuario: string | null;
@@ -88,9 +107,10 @@ export interface BienEntrada {
   numero: string;
   categoria_id: string;
   descripcion: string;
-  edificio: string;
-  piso: string;
-  despacho: string;
+  marca: string;
+  modelo: string;
+  serie: string;
+  ubicacion_id: string;
   responsable: string;
   estado: Estado;
   atributos: Record<string, string | number>;

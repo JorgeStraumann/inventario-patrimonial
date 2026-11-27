@@ -1,9 +1,9 @@
 # Inventario Patrimonial — Parlamento del Uruguay
 
 App web instalable para identificar los bienes del Parlamento escaneando su etiqueta
-(QR + número, por ejemplo `A00000016812`): qué es, en qué despacho está, fotos e historial de traslados.
+(QR + número, por ejemplo `A00000016812`, `A000000000009330` o `PA0000001046`): qué es, en qué despacho está, fotos e historial de traslados.
 
-- **Letra de la etiqueta → organismo:** `A` Comisión Administrativa · `S` Cámara de Senadores · `R` Cámara de Representantes (Diputados).
+- **Prefijo de la etiqueta → organismo:** `A` Comisión Administrativa · `S` Cámara de Senadores · `R` Cámara de Representantes (Diputados) · `PA` Patrimonio Artístico.
 - **Lectores Bluebird** (o cualquier lector en modo teclado), **cámara del celular** o número escrito a mano.
 - **Categorías configurables** (Alfombra viene cargada; se agregan Sillas, Escritorios, etc. desde la app, cada una con sus datos propios).
 - **Roles:** Administrador (usuarios, categorías, eliminar), Editor (cargar, editar, trasladar), Consulta (solo mirar).
@@ -31,6 +31,16 @@ Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · N
     where id = (select id from auth.users where email = 'tu-email@ejemplo.com');
    ```
 
+### 1b. Actualizaciones de la base
+
+Cada archivo nuevo en `supabase/migrations/` se aplica **una sola vez y en orden** (por fecha en el nombre), igual que
+el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, no lo vuelvas a correr.
+
+| Migración | Qué hace |
+|---|---|
+| `20261127000001_esquema_inicial.sql` | Tablas, roles, fotos, historial |
+| `20261128000001_datos_easy_management.sql` | Formatos de número del sistema anterior (11 y 15 dígitos, PA), marca/modelo/serie, lista de ubicaciones, importador |
+
 ### 2. Publicación (Netlify)
 
 1. **Add new site → Import an existing project → GitHub** → este repositorio. Netlify lee `netlify.toml` solo.
@@ -44,6 +54,16 @@ Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · N
 
 Para cada compañero: crealo en Supabase (**Authentication → Users → Add user**), y en la app,
 **Admin → Usuarios**, poné su nombre, elegí el rol y tocá **Activar**.
+
+### 3b. Traer los datos de Easy Management
+
+1. En Easy Management: **Reportes → Todos los Activos desde 2017** → exportar a Excel.
+2. En la app: **Admin → Importar**, elegir el Excel, revisar el resumen e **Importar**.
+   Unos 27.000 activos tardan pocos minutos. Se puede repetir: nunca duplica (por defecto no toca lo ya cargado).
+3. Al final la app lista las filas con problemas (números mal escritos) y los números repetidos en dos activos, para corregir.
+
+- Los **tipos** pasan a ser categorías; los **depósitos**, ubicaciones ("NUBE INVENTARIOS" cuenta como *sin ubicar*);
+  el código de la columna **UBICACION** se guarda en cada bien como dato del sistema anterior.
 
 ### 4. Instalar en los Bluebird / celulares
 

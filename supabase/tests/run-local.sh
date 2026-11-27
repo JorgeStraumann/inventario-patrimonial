@@ -26,5 +26,8 @@ PSQL=("${RUN[@]}" "$PGBIN/psql" -h "$WORK" -p "$PORT" -U postgres -d postgres -v
 for f in "$ROOT"/supabase/migrations/*.sql; do
   echo "Migración: $(basename "$f")"
   "${PSQL[@]}" < "$f"
+  # Datos de prueba que simulan lo cargado antes de la migración siguiente (si existen).
+  datos="$DIR/datos_$(basename "$f")"
+  if [ -f "$datos" ]; then echo "  datos de prueba: $(basename "$datos")"; "${PSQL[@]}" < "$datos"; fi
 done
 "${PSQL[@]}" < "$DIR/rls.sql"

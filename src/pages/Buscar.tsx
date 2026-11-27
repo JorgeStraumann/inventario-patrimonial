@@ -4,8 +4,8 @@ import { useSesion } from "../hooks/sesion";
 import { useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
 import { Cargando, Etiqueta, ListaBienes } from "../components/ui";
-import { buscarBienes, contarPorOrganismo, ultimosBienes } from "../lib/datos";
-import { candidatos, esNumeroCompleto, extraerNumero } from "../lib/numero";
+import { buscarBienes, contarPorOrganismo, contarSinUbicar, ultimosBienes } from "../lib/datos";
+import { canonNumero, clavesCandidatas, esNumeroCompleto, extraerNumero } from "../lib/numero";
 import { mensajeError } from "../lib/supabase";
 import type { BienFila } from "../lib/tipos";
 
@@ -16,7 +16,7 @@ type Resultado =
   | { tipo: "error"; mensaje: string };
 
 export function Buscar() {
-  const { puedeEditar, organismos } = useSesion();
+  const { puedeEditar, organismos, ubicaciones } = useSesion();
   const navegar = useNavigate();
   const [params, setParams] = useSearchParams();
   const conFoco = useConFoco();
@@ -24,6 +24,8 @@ export function Buscar() {
   const [camara, setCamara] = useState(false);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [conteo, setConteo] = useState<Record<string, number> | null>(null);
+  const [sinUbicar, setSinUbicar] = useState<number | null>(null);
+  const virtuales = ubicaciones.filter((u) => u.virtual).map((u) => u.id).join(",");
   const [ultimos, setUltimos] = useState<BienFila[] | null>(null);
 
   const resolver = useCallback(async (texto: string, viaQr: boolean) => {
@@ -31,7 +33,7 @@ export function Buscar() {
     if (!t) return;
     setResultado({ tipo: "buscando" });
     try {
-      const encontrados = await buscarBienes(candidatos(t), viaQr ? t : undefined);
+      const encontrados = await buscarBienes(clavesCandidatas(t), viaQr ? t : undefined);
       const unico = encontrados[0];
       if (encontrados.length === 1 && unico) {
         setResultado(null);
@@ -39,7 +41,7 @@ export function Buscar() {
       } else if (encontrados.length > 1) {
         setResultado({ tipo: "varios", bienes: encontrados });
       } else {
-        setResultado({ tipo: "ninguno", texto: t, numero: extraerNumero(t), viaQr });
+        setResultado({ tipo: "ninguno", texto: t, numero: canonNumero(extraerNumero(t)), viaQr });
       }
     } catch (e) {
       setResultado({ tipo: "error", mensaje: mensajeError(e) });
@@ -57,11 +59,12 @@ export function Buscar() {
   useEffect(() => {
     let vivo = true;
     contarPorOrganismo().then((c) => vivo && setConteo(c)).catch(() => undefined);
+    contarSinUbicar(virtuales ? virtuales.split(",") : []).then((n) => vivo && setSinUbicar(n)).catch(() => undefined);
     ultimosBienes(5).then((u) => vivo && setUltimos(u)).catch(() => vivo && setUltimos([]));
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [virtuales]);
 
   function enviar(e: FormEvent) {
     e.preventDefault();
@@ -93,7 +96,7 @@ export function Buscar() {
         <div className="or">o escribí el número</div>
         <form className="search-row" onSubmit={enviar} autoComplete="off">
           <input type="text" className="mono" value={entrada} onChange={(e) => setEntrada(e.target.value)}
-            placeholder="A00000016812 o 16812" aria-label="Número de inventario" enterKeyHint="search" />
+            placeholder="A00000016812, PA1046 o 16812" aria-label="Número de inventario" enterKeyHint="search" />
           <button className="btn primary" type="submit">Buscar</button>
         </form>
 
@@ -131,9 +134,13 @@ export function Buscar() {
           {organismos.map((o) => (
             <Link key={o.codigo} className="stat" to={`/listado?organismo=${o.codigo}`}>
               <b>{conteo?.[o.codigo] ?? "–"}</b>
-              <span className={`org-${o.codigo}`}>{o.nombre_corto} ({o.letra})</span>
+              <span className={`org-${o.codigo}`}>{o.nombre_corto} ({o.prefijo})</span>
             </Link>
           ))}
+          <Link className="stat" to="/listado?ubicacion=pendientes">
+            <b className={sinUbicar ? "st-regular" : undefined}>{sinUbicar ?? "–"}</b>
+            <span>Sin ubicar (nube o sin lugar)</span>
+          </Link>
         </div>
       </div>
 

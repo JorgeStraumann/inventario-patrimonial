@@ -8,10 +8,13 @@ import { mostrarAtributo, parsearAtributos } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
 import { ESTADOS, type BienFila } from "../lib/tipos";
 
+const SIN_UBICAR = "Sin ubicar (nube o sin lugar)";
+
 const POR_PAGINA = 50;
 
 export function Listado() {
-  const { organismos, categorias } = useSesion();
+  const { organismos, categorias, ubicaciones } = useSesion();
+  const virtuales = ubicaciones.filter((u) => u.virtual).map((u) => u.id);
   const avisar = useAviso();
   const [params, setParams] = useSearchParams();
   const filtros: FiltrosListado = {
@@ -19,14 +22,26 @@ export function Listado() {
     organismo: params.get("organismo") ?? "",
     categoria: params.get("categoria") ?? "",
     estado: params.get("estado") ?? "",
+    ubicacion: params.get("ubicacion") ?? "",
   };
+  const [ubicTexto, setUbicTexto] = useState(() =>
+    filtros.ubicacion === "pendientes" ? SIN_UBICAR : ubicaciones.find((u) => u.id === filtros.ubicacion)?.nombre ?? "");
   const [texto, setTexto] = useState(filtros.texto);
   const [filas, setFilas] = useState<BienFila[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [masCargando, setMasCargando] = useState(false);
   const [exportando, setExportando] = useState(false);
-  const claveFiltros = JSON.stringify(filtros);
+  const claveFiltros = JSON.stringify(filtros) + virtuales.length;
+
+  function cambiarUbicacion(x: string) {
+    setUbicTexto(x);
+    const t = x.trim().toLowerCase();
+    if (!t) return cambiar("ubicacion", "");
+    if (x === SIN_UBICAR) return cambiar("ubicacion", "pendientes");
+    const u = ubicaciones.find((y) => y.nombre.toLowerCase() === t);
+    if (u) cambiar("ubicacion", u.id);
+  }
 
   function cambiar(k: keyof FiltrosListado | "q", valor: string) {
     const p = new URLSearchParams(params);
@@ -47,7 +62,7 @@ export function Listado() {
     let vivo = true;
     setFilas(null);
     setError(null);
-    listarBienes(JSON.parse(claveFiltros) as FiltrosListado, 0, POR_PAGINA)
+    listarBienes(filtros, 0, POR_PAGINA, virtuales)
       .then((r) => {
         if (!vivo) return;
         setFilas(r.filas);
@@ -63,7 +78,7 @@ export function Listado() {
     if (!filas) return;
     setMasCargando(true);
     try {
-      const r = await listarBienes(filtros, filas.length, POR_PAGINA);
+      const r = await listarBienes(filtros, filas.length, POR_PAGINA, virtuales);
       setFilas([...filas, ...r.filas]);
       setTotal(r.total);
     } catch (e) {
@@ -80,8 +95,9 @@ export function Listado() {
       // Una columna por cada campo propio de las categorías.
       const camposExtra = categorias.flatMap((c) => c.campos.map((campo) => ({ cat: c.id, campo })));
       const etiquetasExtra = [...new Set(camposExtra.map((x) => x.campo.etiqueta))];
-      const encabezados = ["Número", "Organismo", "Categoría", "Descripción", "Edificio", "Piso", "Despacho / sala", "A cargo de",
-        "Estado", "Fecha de alta", "Expediente / OC", "Observaciones", ...etiquetasExtra, "Fotos", "Última modificación"];
+      const encabezados = ["Número", "Organismo", "Categoría", "Descripción", "Marca / autor", "Modelo", "N° de serie", "Ubicación", "Piso",
+        "Edificio", "A cargo de", "Estado", "Fecha de alta", "Expediente / sol. de gasto", "Observaciones", ...etiquetasExtra,
+        "Código de ubicación anterior", "Fotos", "Última modificación"];
       const filasCsv = todos.map((b) => {
         const cat = categorias.find((c) => c.id === b.categoria_id);
         const attrs = parsearAtributos(b.atributos);
@@ -89,9 +105,11 @@ export function Listado() {
           const campo = cat?.campos.find((c) => c.etiqueta === et);
           return campo ? mostrarAtributo(campo, attrs[campo.clave]) : "";
         });
+        const codigoAnterior = typeof b.origen?.codigo_ubicacion === "string" ? b.origen.codigo_ubicacion : "";
         return [b.numero, organismos.find((o) => o.codigo === b.organismo)?.nombre ?? b.organismo, cat?.nombre ?? "",
-          b.descripcion, b.edificio, b.piso, b.despacho, b.responsable, ESTADOS[b.estado], b.fecha_alta ?? "", b.expediente,
-          b.observaciones, ...extra, b.bien_fotos?.length ?? 0, new Date(b.actualizado_en).toLocaleString("es-UY")];
+          b.descripcion, b.marca, b.modelo, b.serie, b.ubicacion?.nombre ?? "", b.ubicacion?.piso ?? "", b.ubicacion?.edificio ?? "",
+          b.responsable, ESTADOS[b.estado], b.fecha_alta ?? "", b.expediente, b.observaciones, ...extra, codigoAnterior,
+          b.bien_fotos?.length ?? 0, new Date(b.actualizado_en).toLocaleString("es-UY")];
       });
       const blob = new Blob([armarCsv(encabezados, filasCsv)], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
@@ -117,10 +135,16 @@ export function Listado() {
         </div>
         <div className="filters">
           <input className="q" type="search" value={texto} onChange={(e) => setTexto(e.target.value)}
-            placeholder="Número, despacho, responsable, color…" aria-label="Buscar en el listado" />
+            placeholder="Número, descripción, marca, serie, responsable…" aria-label="Buscar en el listado" />
+          <input type="search" list="dl-ubic-filtro" value={ubicTexto} onChange={(e) => cambiarUbicacion(e.target.value)}
+            placeholder="Todas las ubicaciones" aria-label="Ubicación" />
+          <datalist id="dl-ubic-filtro">
+            <option value={SIN_UBICAR} />
+            {ubicaciones.map((u) => <option key={u.id} value={u.nombre} />)}
+          </datalist>
           <select value={filtros.organismo} onChange={(e) => cambiar("organismo", e.target.value)} aria-label="Organismo">
             <option value="">Todos los organismos</option>
-            {organismos.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre_corto} ({o.letra})</option>)}
+            {organismos.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre_corto} ({o.prefijo})</option>)}
           </select>
           <select value={filtros.categoria} onChange={(e) => cambiar("categoria", e.target.value)} aria-label="Categoría">
             <option value="">Todas las categorías</option>

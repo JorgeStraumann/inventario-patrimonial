@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { partesNumero } from "../lib/numero";
-import { ESTADOS, type BienFila, type Estado } from "../lib/tipos";
+import { ESTADOS, textoUbicacion, type BienFila, type Estado } from "../lib/tipos";
 import { urlsDeFotos } from "../lib/datos";
 import { useSesion } from "../hooks/sesion";
 
@@ -46,7 +46,7 @@ export function useUrlsFotos(rutas: string[]): Map<string, string> {
 }
 
 export function FilaBien({ bien, urlFoto, categoria }: { bien: BienFila; urlFoto?: string; categoria?: string }) {
-  const ubic = [bien.despacho, bien.piso, bien.edificio].filter(Boolean).join(" · ");
+  const ubic = textoUbicacion(bien.ubicacion);
   return (
     <Link className="row" to={`/bien/${bien.numero}`}>
       {urlFoto ? <img className="thumb" src={urlFoto} alt="" loading="lazy" /> : <div className="thumb">sin foto</div>}
@@ -56,10 +56,13 @@ export function FilaBien({ bien, urlFoto, categoria }: { bien: BienFila; urlFoto
           <ChipOrganismo codigo={bien.organismo} />
           <PillEstado estado={bien.estado} />
         </div>
-        <div className="row-loc">{ubic || "Sin ubicación"}</div>
+        <div className={bien.ubicacion?.virtual || !ubic ? "row-loc sin-ubicar" : "row-loc"}>
+          {bien.ubicacion?.virtual ? `Sin ubicar (${bien.ubicacion.nombre})` : ubic || "Sin ubicación"}
+        </div>
         <div className="row-sub">
           {categoria && <span>{categoria}</span>}
           {bien.descripcion && <span>{bien.descripcion}</span>}
+          {bien.marca && <span>{bien.marca}</span>}
         </div>
       </div>
     </Link>
@@ -144,14 +147,45 @@ export function useAviso(): (msg: string) => void {
   return useContext(ToastCtx);
 }
 
-export const EDIFICIOS = ["Palacio Legislativo", "Edificio José Artigas (Anexo)"];
+// Sucursales del sistema anterior.
+export const EDIFICIOS = ["Palacio Legislativo", "Anexo Palacio Legislativo", "CAIF", "Casa Escobar", "Casa Soler", "Lenguas", "Talleres Hocquart"];
 export const PISOS = ["Subsuelo", "Planta baja", "Entrepiso", "1er piso", "2do piso", "3er piso", "4to piso", "5to piso"];
 
 export function ListasSugeridas() {
+  const { ubicaciones } = useSesion();
   return (
     <>
       <datalist id="dl-edif">{EDIFICIOS.map((e) => <option key={e} value={e} />)}</datalist>
       <datalist id="dl-piso">{PISOS.map((p) => <option key={p} value={p} />)}</datalist>
+      <datalist id="dl-ubicaciones">
+        {ubicaciones.filter((u) => u.activa).map((u) => <option key={u.id} value={u.nombre} />)}
+      </datalist>
+    </>
+  );
+}
+
+/**
+ * Campo de ubicación con la lista de lugares como sugerencias. Si se escribe un nombre que no
+ * existe, avisa que se va a crear (lo crea quien guarda, con `resolverUbicacion`).
+ */
+export function SelectorUbicacion({ id, valor, onCambio, autoFocus }: {
+  id: string;
+  valor: string;
+  onCambio: (nombre: string) => void;
+  autoFocus?: boolean;
+}) {
+  const { ubicaciones } = useSesion();
+  const t = valor.trim().toLowerCase();
+  const encontrada = t ? ubicaciones.find((u) => u.nombre.toLowerCase() === t) : undefined;
+  return (
+    <>
+      <input id={id} type="text" list="dl-ubicaciones" value={valor} autoFocus={autoFocus} autoComplete="off"
+        placeholder="Escribí para buscar: despacho, sala, depósito…" onChange={(e) => onCambio(e.target.value)} />
+      {t && !encontrada && <span className="hint aviso">No existe en la lista: al guardar se crea «{valor.trim()}».</span>}
+      {encontrada && (encontrada.piso || encontrada.edificio) && (
+        <span className="hint">{[encontrada.piso, encontrada.edificio].filter(Boolean).join(" · ")}</span>
+      )}
+      {encontrada?.virtual && <span className="hint aviso">Ubicación virtual: el bien queda como "sin ubicar".</span>}
     </>
   );
 }

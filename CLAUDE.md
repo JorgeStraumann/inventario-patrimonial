@@ -4,9 +4,15 @@ App web instalable (PWA) para identificar bienes del Parlamento escaneando su et
 
 ## Dominio
 
-- Número de inventario = letra de organismo + 11 dígitos (`A00000016812`). El QR de la etiqueta contiene exactamente ese texto.
-- `A` Comisión Administrativa (`CA`) · `S` Cámara de Senadores (`CS`) · `R` Cámara de Representantes / Diputados (`CR`).
-  El organismo se deduce **siempre** de la letra (trigger en la base); nunca se confía en el que manda el cliente.
+- Número de inventario = prefijo + dígitos. Conviven `A/S/R` + 11 dígitos (etiquetas actuales), `A/S/R` + 15 dígitos
+  (etiquetas viejas) y `PA` + 10 dígitos (Patrimonio Artístico). El QR contiene exactamente el número.
+  Se busca por `clave` (prefijo + número sin ceros), así no importa el largo.
+- `A` Comisión Administrativa (`CA`) · `S` Cámara de Senadores (`CS`) · `R` Diputados (`CR`) · `PA` Patrimonio Artístico.
+  El organismo se deduce **siempre** del prefijo (trigger en la base); nunca se confía en el que manda el cliente.
+- Ubicaciones = lista administrada (`ubicaciones`), heredada de los "depósitos" de Easy Management (sistema anterior).
+  Las `virtual` (ej. "NUBE INVENTARIOS") cuentan como "sin ubicar".
+- La importación desde Easy Management la hace la función `importar_bienes` (Admin → Importar). El Excel real con
+  datos del Parlamento NUNCA se sube al repositorio.
 - "Bien" es genérico; cada **categoría** define sus campos propios en `categorias.campos` (JSON) y los valores van en
   `bienes.atributos`. Para un tipo de bien nuevo NO hace falta código: se crea la categoría desde Admin.
 - El historial (`movimientos`) lo escriben solo los triggers y la función `trasladar_bien`.

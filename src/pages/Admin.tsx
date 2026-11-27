@@ -6,17 +6,27 @@ import { actualizarUsuario, guardarCategoria, listarUsuarios } from "../lib/dato
 import { claveDesdeEtiqueta, type Campo, type TipoCampo } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
 import { ROLES, type Rol, type UsuarioAdmin } from "../lib/tipos";
+import { Importar } from "./Importar";
+import { Ubicaciones } from "./Ubicaciones";
+
+type Pestana = "usuarios" | "categorias" | "ubicaciones" | "importar";
+const PESTANAS: [Pestana, string][] = [["usuarios", "Usuarios"], ["categorias", "Categorías"], ["ubicaciones", "Ubicaciones"], ["importar", "Importar"]];
 
 export function Admin() {
   const [params] = useSearchParams();
-  const [pestana, setPestana] = useState<"usuarios" | "categorias">(params.get("seccion") === "categorias" ? "categorias" : "usuarios");
+  const inicial = PESTANAS.find(([k]) => k === params.get("seccion"))?.[0] ?? "usuarios";
+  const [pestana, setPestana] = useState<Pestana>(inicial);
   return (
     <section className="view">
       <div className="segmented" role="tablist">
-        <button type="button" role="tab" aria-selected={pestana === "usuarios"} onClick={() => setPestana("usuarios")}>Usuarios</button>
-        <button type="button" role="tab" aria-selected={pestana === "categorias"} onClick={() => setPestana("categorias")}>Categorías</button>
+        {PESTANAS.map(([k, t]) => (
+          <button key={k} type="button" role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}>{t}</button>
+        ))}
       </div>
-      {pestana === "usuarios" ? <Usuarios /> : <Categorias />}
+      {pestana === "usuarios" && <Usuarios />}
+      {pestana === "categorias" && <Categorias />}
+      {pestana === "ubicaciones" && <Ubicaciones />}
+      {pestana === "importar" && <Importar />}
     </section>
   );
 }

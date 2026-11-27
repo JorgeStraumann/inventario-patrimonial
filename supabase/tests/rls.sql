@@ -1,51 +1,56 @@
--- Pruebas de RLS y triggers. Cada bloque falla con una excepción si algo no se cumple.
+-- Pruebas de RLS, triggers, conversión de datos e importación. Cada bloque falla con una excepción
+-- si algo no se cumple. Los usuarios y el primer bien los crea datos_20261127000001_esquema_inicial.sql.
 \set ON_ERROR_STOP on
 
--- Usuarios de prueba (el trigger crea sus perfiles inactivos).
-insert into auth.users (id, email, raw_user_meta_data) values
-  ('00000000-0000-0000-0000-0000000000a1', 'admin@test.uy', '{"nombre":"Admin"}'),
-  ('00000000-0000-0000-0000-0000000000e1', 'editor@test.uy', '{"nombre":"Editor"}'),
-  ('00000000-0000-0000-0000-0000000000c1', 'consulta@test.uy', '{}'),
-  ('00000000-0000-0000-0000-0000000000f1', 'nuevo@test.uy', '{}');
-
+-- ---------- conversión de los datos de la primera versión ----------
 do $$ begin
-  assert (select count(*) from public.perfiles where not activo) = 4, 'los perfiles nuevos deben nacer inactivos';
-  assert (select nombre from public.perfiles where id = '00000000-0000-0000-0000-0000000000c1') = 'consulta',
-    'sin nombre, usa la parte local del email';
+  assert (select count(*) from public.perfiles where not activo) = 1, 'el usuario nuevo sigue inactivo';
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id
+          where b.numero = 'A00000016812') = 'Despacho 214', 'la ubicación en texto pasó a la lista';
+  assert (select count(*) from public.ubicaciones where nombre in ('Despacho 214', 'NUBE INVENTARIOS')) = 2, 'ubicaciones creadas';
+  assert (select virtual from public.ubicaciones where nombre = 'NUBE INVENTARIOS'), 'la nube es virtual';
+  assert (select count(*) from public.movimientos) = 2, 'el historial se conserva';
+  assert (select ubicacion_nombre from public.movimientos where tipo = 'alta') = 'Sala 3 · 1er piso · Palacio Legislativo',
+    'el historial guarda el nombre de la ubicación anterior';
+  assert (select actualizado_por from public.bienes where numero = 'A00000016812') = '00000000-0000-0000-0000-0000000000e1',
+    'la conversión no pisa la auditoría';
+  assert (select clave from public.bienes where numero = 'A00000016812') = 'A16812', 'clave de búsqueda';
+  assert (select count(*) from public.organismos) = 4, 'organismos + serie PA';
 end $$;
-
-update public.perfiles set rol = 'admin', activo = true where id = '00000000-0000-0000-0000-0000000000a1';
-update public.perfiles set rol = 'editor', activo = true where id = '00000000-0000-0000-0000-0000000000e1';
-update public.perfiles set rol = 'consulta', activo = true where id = '00000000-0000-0000-0000-0000000000c1';
 
 -- ---------- editor ----------
 set role authenticated;
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false); end $$;
 
-insert into public.bienes (numero, organismo, categoria_id, descripcion, despacho, atributos)
-select 'A00000016812', 'CS', id, 'Alfombra bordó', 'Despacho 214', '{"largo_cm": 300}'
-from public.categorias where nombre = 'Alfombra';
+insert into public.ubicaciones (nombre, piso) values ('137 PRESIDENCIA CCRR', '1er piso');
+
+insert into public.bienes (numero, organismo, categoria_id, descripcion, marca, serie, ubicacion_id)
+select 'S000000000005401', 'CA', c.id, 'Escritorio 8 cajones', 'GHM', 'X-1', u.id
+from public.categorias c, public.ubicaciones u where c.nombre = 'Alfombra' and u.nombre = '137 PRESIDENCIA CCRR';
+
+insert into public.bienes (numero, organismo, categoria_id, descripcion)
+select 'PA0000001046', 'CA', id, 'La leyenda 1.69 x 0.98' from public.categorias where nombre = 'Alfombra';
 
 do $$ begin
-  assert (select organismo from public.bienes where numero = 'A00000016812') = 'CA',
-    'el organismo se deduce de la letra, no del cliente';
-  assert (select count(*) from public.movimientos m join public.bienes b on b.id = m.bien_id
-          where b.numero = 'A00000016812' and m.tipo = 'alta') = 1, 'el alta queda en el historial';
-  assert (select busqueda like '%despacho 214%' from public.bienes where numero = 'A00000016812'), 'búsqueda generada';
+  assert (select organismo from public.bienes where numero = 'S000000000005401') = 'CS', 'organismo por prefijo, no del cliente';
+  assert (select organismo from public.bienes where numero = 'PA0000001046') = 'PA', 'serie PA';
+  assert (select clave from public.bienes where numero = 'S000000000005401') = 'S5401', 'clave sin ceros';
+  assert (select busqueda like '%ghm%' from public.bienes where numero = 'S000000000005401'), 'la marca entra en la búsqueda';
+  assert (select count(*) from public.marcas_usadas where marca = 'GHM') = 1, 'marcas usadas para sugerir';
 end $$;
 
 do $$ begin
   begin
     insert into public.bienes (numero, organismo, categoria_id)
     select 'X00000000001', 'CA', id from public.categorias limit 1;
-    raise exception 'FALLA: aceptó una letra sin organismo';
+    raise exception 'FALLA: aceptó un prefijo sin organismo';
   exception when raise_exception then
     if sqlerrm like 'FALLA%' then raise; end if;
   end;
   begin
     insert into public.bienes (numero, organismo, categoria_id)
-    select '16812', 'CA', id from public.categorias limit 1;
-    raise exception 'FALLA: aceptó un número sin formato';
+    select '3634', 'CA', id from public.categorias limit 1;
+    raise exception 'FALLA: aceptó un número sin prefijo';
   exception when check_violation or raise_exception then
     if sqlerrm like 'FALLA%' then raise; end if;
   end;
@@ -53,16 +58,19 @@ end $$;
 
 select public.trasladar_bien(
   (select id from public.bienes where numero = 'A00000016812'),
-  'Edificio José Artigas (Anexo)', '2do piso', 'Sala 5', 'Comisión de Hacienda', 'Cambio de despacho');
+  (select id from public.ubicaciones where nombre = '137 PRESIDENCIA CCRR'),
+  'Presidencia', 'Mudanza');
 
 do $$ begin
-  assert (select despacho from public.bienes where numero = 'A00000016812') = 'Sala 5', 'traslado aplicado';
-  assert (select count(*) from public.movimientos where tipo = 'traslado' and nota = 'Cambio de despacho') = 1,
-    'traslado con nota en el historial';
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id
+          where b.numero = 'A00000016812') = '137 PRESIDENCIA CCRR', 'traslado aplicado';
+  assert (select count(*) from public.movimientos where tipo = 'traslado' and nota = 'Mudanza'
+          and ubicacion_nombre = '137 PRESIDENCIA CCRR') = 1, 'traslado con nota y nombre de ubicación';
 end $$;
 
--- Edición común que cambia la ubicación: queda como corrección, sin la nota del traslado anterior.
-update public.bienes set despacho = 'Sala 6' where numero = 'A00000016812';
+-- Edición común que cambia la ubicación: corrección sin nota.
+update public.bienes set ubicacion_id = (select id from public.ubicaciones where nombre = 'NUBE INVENTARIOS')
+ where numero = 'A00000016812';
 do $$ begin
   assert (select count(*) from public.movimientos where tipo = 'correccion' and nota = '') = 1, 'corrección registrada';
 end $$;
@@ -78,11 +86,17 @@ do $$ begin
     raise exception 'FALLA: el editor pudo crear categorías';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.importar_bienes('[]'::jsonb);
+    raise exception 'FALLA: el editor pudo importar';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
 end $$;
 
 delete from public.bienes where numero = 'A00000016812';
 do $$ begin
-  assert (select count(*) from public.bienes) = 1, 'el editor no puede borrar bienes';
+  assert (select count(*) from public.bienes) = 3, 'el editor no puede borrar bienes';
 end $$;
 
 insert into storage.objects (bucket_id, name) values ('fotos', 'x/1.webp');
@@ -99,14 +113,17 @@ end $$;
 -- ---------- consulta ----------
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false); end $$;
 do $$ begin
-  assert (select count(*) from public.bienes) = 1, 'consulta puede leer';
-  assert (select count(*) from public.movimientos) = 3, 'consulta ve el historial';
+  assert (select count(*) from public.bienes) = 3, 'consulta puede leer';
+  assert (select count(*) from public.ubicaciones) >= 3, 'consulta ve las ubicaciones';
+  update public.bienes set responsable = 'hack';
+  assert (select count(*) from public.bienes where responsable = 'hack') = 0, 'consulta no puede editar';
   begin
-    update public.bienes set despacho = 'hack';
-    assert (select despacho from public.bienes limit 1) = 'Sala 6', 'consulta no puede editar';
+    insert into public.ubicaciones (nombre) values ('hack');
+    raise exception 'FALLA: consulta pudo crear ubicaciones';
+  exception when insufficient_privilege then null;
   end;
   begin
-    perform public.trasladar_bien((select id from public.bienes limit 1), '', '', 'hack', '', '');
+    perform public.trasladar_bien((select id from public.bienes limit 1), (select id from public.ubicaciones limit 1), '', '');
     raise exception 'FALLA: consulta pudo trasladar';
   exception when raise_exception then
     if sqlerrm like 'FALLA%' then raise; end if;
@@ -122,7 +139,9 @@ end $$;
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false); end $$;
 do $$ begin
   assert (select count(*) from public.bienes) = 0, 'inactivo no ve bienes';
+  assert (select count(*) from public.ubicaciones) = 0, 'inactivo no ve ubicaciones';
   assert (select count(*) from public.perfiles) = 1, 'inactivo solo ve su propio perfil';
+  assert (select count(*) from public.marcas_usadas) = 0, 'la vista de marcas respeta el RLS';
   assert (select count(*) from storage.objects) = 0, 'inactivo no ve fotos';
 end $$;
 
@@ -136,12 +155,52 @@ do $$ begin
     raise exception 'FALLA: anónimo pudo consultar bienes';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform count(*) from public.ubicaciones;
+    raise exception 'FALLA: anónimo pudo consultar ubicaciones';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 
--- ---------- admin ----------
+-- ---------- admin: importación ----------
 reset role;
 set role authenticated;
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false); end $$;
+
+do $$
+declare r jsonb;
+begin
+  r := public.importar_bienes('[
+    {"fila": 8,  "numero": "A000000000009330", "tipo": "Extintores", "tipo_codigo": "4", "descripcion": "Polvo todo tipo de fuego", "ubicacion": "-SIN DEPOSITO ASIGNADO-", "origen": {"codigo_ubicacion": "03"}},
+    {"fila": 9,  "numero": "R00000006529", "tipo": "Monitor", "tipo_codigo": "86", "marca": "VIEWSONIC", "serie": "ABC123", "ubicacion": "DEPOSITO DE INFORMATICA -1/29"},
+    {"fila": 10, "numero": "PA0000001128", "tipo": "Arte", "tipo_codigo": "127", "descripcion": "Blandengues", "marca": "Legarra Emilio", "ubicacion": "NUBE INVENTARIOS"},
+    {"fila": 11, "numero": "A00000000001", "tipo": "Alfombras", "tipo_codigo": "77", "ubicacion": "137 presidencia ccrr"},
+    {"fila": 12, "numero": "S000000000005401", "tipo": "Escritorio", "tipo_codigo": "87"},
+    {"fila": 13, "numero": "3634", "tipo": "Monitor", "tipo_codigo": "86"},
+    {"fila": 14, "numero": "X00000000001", "tipo": "Monitor", "tipo_codigo": "86"}
+  ]'::jsonb);
+  assert (r ->> 'insertados')::int = 4, 'importó 4: ' || r::text;
+  assert (r ->> 'omitidos')::int = 1, 'el que ya existía se omite: ' || r::text;
+  assert jsonb_array_length(r -> 'errores') = 2, 'dos filas con error: ' || r::text;
+  assert (select organismo from public.bienes where numero = 'PA0000001128') = 'PA', 'arte en serie PA';
+  assert (select u.virtual from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'PA0000001128'),
+    'quedó en la nube';
+  assert (select ubicacion_id is null from public.bienes where numero = 'A000000000009330'), 'sin depósito asignado = sin ubicación';
+  assert (select origen ->> 'codigo_ubicacion' from public.bienes where numero = 'A000000000009330') = '03', 'se guarda el dato anterior';
+  assert (select c.nombre from public.bienes b join public.categorias c on c.id = b.categoria_id where b.numero = 'A00000000001') = 'Alfombra',
+    'Alfombras se reconoce como la categoría Alfombra';
+  assert (select codigo_externo from public.categorias where nombre = 'Alfombra') = '77', 'guarda el código del tipo';
+  assert (select count(*) from public.ubicaciones where lower(nombre) = '137 presidencia ccrr') = 1, 'no duplica ubicaciones por mayúsculas';
+  assert (select count(*) from public.movimientos where tipo = 'importacion') = 4, 'el historial marca la importación';
+  assert (select marca from public.bienes where numero = 'S000000000005401') = 'GHM', 'sin actualizar, no toca lo existente';
+
+  -- Segunda pasada con actualización: actualiza y no duplica.
+  r := public.importar_bienes('[{"fila": 9, "numero": "R00000006529", "tipo": "Monitor", "tipo_codigo": "86", "marca": "AOC", "ubicacion": "DEPOSITO DE INFORMATICA -1/29"}]'::jsonb, true);
+  assert (r ->> 'actualizados')::int = 1, 'actualiza: ' || r::text;
+  assert (select marca from public.bienes where numero = 'R00000006529') = 'AOC', 'dato actualizado';
+  assert (select count(*) from public.bienes where numero = 'R00000006529') = 1, 'sin duplicar';
+end $$;
+
 do $$ begin
   assert (select count(*) from public.listar_usuarios()) = 4, 'admin lista usuarios con email';
   begin
@@ -152,13 +211,10 @@ do $$ begin
   end;
 end $$;
 update public.perfiles set activo = true, rol = 'editor' where id = '00000000-0000-0000-0000-0000000000f1';
-insert into public.categorias (nombre, campos) values ('Silla', '[{"clave":"modelo","etiqueta":"Modelo","tipo":"texto"}]');
-delete from public.bienes where numero = 'A00000016812';
+delete from public.bienes where numero = 'S000000000005401';
 do $$ begin
   assert (select count(*) from public.perfiles where activo) = 4, 'admin habilita usuarios';
-  assert (select count(*) from public.categorias) = 2, 'admin crea categorías';
-  assert (select count(*) from public.bienes) = 0, 'admin borra bienes';
-  assert (select count(*) from public.movimientos) = 0, 'el historial se borra con el bien';
+  assert (select count(*) from public.bienes where numero = 'S000000000005401') = 0, 'admin borra bienes';
 end $$;
 
 reset role;

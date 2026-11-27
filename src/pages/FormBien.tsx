@@ -3,10 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
-import { BotonConfirmar, Cargando, Etiqueta, useAviso, useUrlsFotos } from "../components/ui";
-import { actualizarBien, borrarFoto, buscarBienes, crearBien, guardarCategoria, obtenerBien, ponerPortada, subirFoto } from "../lib/datos";
+import { BotonConfirmar, Cargando, Etiqueta, SelectorUbicacion, useAviso, useUrlsFotos } from "../components/ui";
+import { actualizarBien, borrarFoto, buscarBienes, cargarMarcas, crearBien, guardarCategoria, obtenerBien, ponerPortada, subirFoto } from "../lib/datos";
 import { normalizarAtributos, parsearAtributos } from "../lib/campos";
-import { canonNumero, esNumeroCompleto, extraerNumero, organismoDeNumero, ORGANISMO_A_LETRA, type CodigoOrganismo } from "../lib/numero";
+import { canonNumero, esNumeroCompleto, extraerNumero, organismoDeNumero, ORGANISMO_A_PREFIJO, type CodigoOrganismo } from "../lib/numero";
 import { mensajeError } from "../lib/supabase";
 import { ESTADOS, type BienFila, type Estado, type FotoFila } from "../lib/tipos";
 
@@ -15,9 +15,11 @@ interface Valores {
   organismo: CodigoOrganismo | "";
   categoria_id: string;
   descripcion: string;
-  edificio: string;
-  piso: string;
-  despacho: string;
+  marca: string;
+  modelo: string;
+  serie: string;
+  /** Nombre de la ubicación (se busca o se crea al guardar). */
+  ubicacion: string;
   responsable: string;
   estado: Estado;
   fecha_alta: string;
@@ -46,7 +48,7 @@ function vacio(categoriaPorDefecto: string): Valores {
   const r = recordados();
   return {
     numero: "", organismo: r.organismo ?? "", categoria_id: r.categoria_id ?? categoriaPorDefecto,
-    descripcion: "", edificio: r.edificio ?? "Palacio Legislativo", piso: r.piso ?? "", despacho: "", responsable: "",
+    descripcion: "", marca: "", modelo: "", serie: "", ubicacion: r.ubicacion ?? "", responsable: "",
     estado: "bueno", fecha_alta: "", expediente: "", observaciones: "", qr_texto: "",
   };
 }
@@ -54,7 +56,7 @@ function vacio(categoriaPorDefecto: string): Valores {
 function desdeBien(b: BienFila): Valores {
   return {
     numero: b.numero, organismo: b.organismo, categoria_id: b.categoria_id, descripcion: b.descripcion,
-    edificio: b.edificio, piso: b.piso, despacho: b.despacho, responsable: b.responsable, estado: b.estado,
+    marca: b.marca, modelo: b.modelo, serie: b.serie, ubicacion: b.ubicacion?.nombre ?? "", responsable: b.responsable, estado: b.estado,
     fecha_alta: b.fecha_alta ?? "", expediente: b.expediente, observaciones: b.observaciones, qr_texto: b.qr_texto,
   };
 }
@@ -65,7 +67,7 @@ export function FormBien() {
   const [params] = useSearchParams();
   const navegar = useNavigate();
   const avisar = useAviso();
-  const { categorias, organismos, esAdmin, recargarCatalogos } = useSesion();
+  const { categorias, organismos, esAdmin, recargarCatalogos, resolverUbicacion } = useSesion();
   const activas = useMemo(() => categorias.filter((c) => c.activa), [categorias]);
 
   const [bien, setBien] = useState<BienFila | null>(null);
@@ -81,6 +83,10 @@ export function FormBien() {
   const [camara, setCamara] = useState(false);
   const inputNumero = useRef<HTMLInputElement>(null);
   const [nuevaCategoria, setNuevaCategoria] = useState<string | null>(null);
+  const [marcas, setMarcas] = useState<string[]>([]);
+  useEffect(() => {
+    cargarMarcas().then(setMarcas).catch(() => undefined);
+  }, []);
   const [creandoCategoria, setCreandoCategoria] = useState(false);
   const siguienteRef = useRef<"ficha" | "otro">("ficha");
   const nuevasRef = useRef<FotoNueva[]>([]);
@@ -112,7 +118,7 @@ export function FormBien() {
       const base = vacio(activas[0]?.id ?? "");
       const n = params.get("numero") ?? "";
       const qr = params.get("qr") ?? "";
-      const numero = n ? canonNumero(n, base.organismo ? ORGANISMO_A_LETRA[base.organismo] : undefined) : "";
+      const numero = n ? canonNumero(n, base.organismo ? ORGANISMO_A_PREFIJO[base.organismo] : undefined) : "";
       setV({ ...base, numero, qr_texto: qr, organismo: organismoDeNumero(numero) ?? base.organismo });
     }
     return () => {
@@ -152,7 +158,7 @@ export function FormBien() {
       return { ...prev, qr_texto: t, numero, organismo: organismoDeNumero(numero) ?? prev.organismo };
     });
     setAviso("Etiqueta leída. Revisá que el número coincida con el impreso.");
-    document.getElementById("f-despacho")?.focus();
+    document.getElementById("f-ubicacion")?.focus();
   }, [editando]);
 
   useEffect(() => {
@@ -165,8 +171,8 @@ export function FormBien() {
 
   function completarNumero() {
     if (editando || !v.numero.trim()) return;
-    const letra = v.organismo ? ORGANISMO_A_LETRA[v.organismo] : undefined;
-    const numero = canonNumero(v.numero, letra);
+    const prefijo = v.organismo ? ORGANISMO_A_PREFIJO[v.organismo] : undefined;
+    const numero = canonNumero(v.numero, prefijo);
     setV((prev) => ({ ...prev, numero, organismo: organismoDeNumero(numero) ?? prev.organismo }));
   }
 
@@ -177,7 +183,7 @@ export function FormBien() {
     if (x.length > 12) aplicarEscaneo(x);
     else {
       completarNumero();
-      document.getElementById("f-despacho")?.focus();
+      document.getElementById("f-ubicacion")?.focus();
     }
   }
 
@@ -190,25 +196,27 @@ export function FormBien() {
   async function guardar(e: FormEvent<HTMLFormElement>, siguiente: "ficha" | "otro") {
     e.preventDefault();
     setError(null);
-    const letra = v.organismo ? ORGANISMO_A_LETRA[v.organismo] : undefined;
-    const numero = editando ? v.numero : canonNumero(v.numero, letra);
+    const prefijo = v.organismo ? ORGANISMO_A_PREFIJO[v.organismo] : undefined;
+    const numero = editando ? v.numero : canonNumero(v.numero, prefijo);
     if (!esNumeroCompleto(numero)) {
-      setError("El número tiene que ser la letra (A, S o R) más 11 dígitos, como en la etiqueta. Si escribiste solo los dígitos, elegí el organismo.");
+      setError("El número tiene que empezar con el prefijo (A, S, R o PA) seguido de los dígitos, como en la etiqueta. Si escribiste solo los dígitos, elegí el organismo.");
       return;
     }
     if (!v.categoria_id) return setError("Elegí la categoría.");
-    if (!v.despacho.trim()) return setError("Indicá el despacho o sala donde está.");
+    if (!v.ubicacion.trim()) return setError("Indicá la ubicación donde está.");
     if (!editando && duplicado) return setError(`Ya existe un bien con el número ${duplicado}.`);
 
     setGuardando(true);
     try {
+      const ubicacion_id = await resolverUbicacion(v.ubicacion);
       const entrada = {
         numero,
         categoria_id: v.categoria_id,
         descripcion: v.descripcion.trim(),
-        edificio: v.edificio.trim(),
-        piso: v.piso.trim(),
-        despacho: v.despacho.trim(),
+        marca: v.marca.trim(),
+        modelo: v.modelo.trim(),
+        serie: v.serie.trim(),
+        ubicacion_id,
         responsable: v.responsable.trim(),
         estado: v.estado,
         atributos: normalizarAtributos(categoria?.campos ?? [], attrs),
@@ -234,7 +242,7 @@ export function FormBien() {
       }
       try {
         localStorage.setItem(CLAVE_RECORDAR, JSON.stringify({
-          organismo: organismoDeNumero(numero), categoria_id: v.categoria_id, edificio: v.edificio, piso: v.piso,
+          organismo: organismoDeNumero(numero), categoria_id: v.categoria_id, ubicacion: v.ubicacion.trim(),
         }));
       } catch {
         // sin almacenamiento local no pasa nada
@@ -326,7 +334,7 @@ export function FormBien() {
                 setV((prev) => ({ ...prev, numero, organismo: organismoDeNumero(numero) ?? prev.organismo }));
               }}
               onBlur={completarNumero} onKeyDown={enterEnNumero} />
-            <span className="hint">A = Comisión Administrativa · S = Senadores · R = Diputados.</span>
+            <span className="hint">A = Comisión Administrativa · S = Senadores · R = Diputados · PA = Patrimonio Artístico.</span>
             {duplicado && <span className="err-text">Ya existe: <Link to={`/bien/${duplicado}`}>ver la ficha de {duplicado}</Link></span>}
           </div>
           <div className="field">
@@ -336,14 +344,14 @@ export function FormBien() {
                 const org = e.target.value as CodigoOrganismo | "";
                 setV((prev) => {
                   const soloDigitos = /^\d+$/.test(prev.numero.trim());
-                  const numero = soloDigitos && org ? canonNumero(prev.numero, ORGANISMO_A_LETRA[org]) : prev.numero;
+                  const numero = soloDigitos && org ? canonNumero(prev.numero, ORGANISMO_A_PREFIJO[org]) : prev.numero;
                   return { ...prev, organismo: org, numero };
                 });
               }}>
               <option value="">Elegí…</option>
-              {organismos.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre} ({o.letra})</option>)}
+              {organismos.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre} ({o.prefijo})</option>)}
             </select>
-            {organismoPorLetra && <span className="hint">Según la letra de la etiqueta.</span>}
+            {organismoPorLetra && <span className="hint">Según el prefijo de la etiqueta.</span>}
           </div>
         </div>
         <div className="actions">
@@ -384,6 +392,21 @@ export function FormBien() {
             </select>
           </div>
         </div>
+        <div className="grid3">
+          <div className="field">
+            <label htmlFor="f-marca">Marca / autor</label>
+            <input id="f-marca" type="text" list="dl-marcas" value={v.marca} onChange={(e) => set("marca", e.target.value)} />
+            <datalist id="dl-marcas">{marcas.map((m) => <option key={m} value={m} />)}</datalist>
+          </div>
+          <div className="field">
+            <label htmlFor="f-modelo">Modelo</label>
+            <input id="f-modelo" type="text" value={v.modelo} onChange={(e) => set("modelo", e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="f-serie">N° de serie</label>
+            <input id="f-serie" type="text" value={v.serie} onChange={(e) => set("serie", e.target.value)} />
+          </div>
+        </div>
         <div className="field">
           <label htmlFor="f-descripcion">Descripción</label>
           <input id="f-descripcion" type="text" value={v.descripcion} onChange={(e) => set("descripcion", e.target.value)}
@@ -418,19 +441,8 @@ export function FormBien() {
         <legend>Dónde está</legend>
         <div className="grid2">
           <div className="field">
-            <label htmlFor="f-edificio">Edificio</label>
-            <input id="f-edificio" type="text" list="dl-edif" value={v.edificio} onChange={(e) => set("edificio", e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="f-piso">Piso</label>
-            <input id="f-piso" type="text" list="dl-piso" value={v.piso} onChange={(e) => set("piso", e.target.value)} />
-          </div>
-        </div>
-        <div className="grid2">
-          <div className="field">
-            <label htmlFor="f-despacho">Despacho / sala *</label>
-            <input id="f-despacho" type="text" value={v.despacho} onChange={(e) => set("despacho", e.target.value)}
-              placeholder="Ej. Despacho 214" />
+            <label htmlFor="f-ubicacion">Ubicación *</label>
+            <SelectorUbicacion id="f-ubicacion" valor={v.ubicacion} onCambio={(x) => set("ubicacion", x)} />
           </div>
           <div className="field">
             <label htmlFor="f-responsable">A cargo de</label>
@@ -449,7 +461,7 @@ export function FormBien() {
             <input id="f-fecha" type="date" value={v.fecha_alta} onChange={(e) => set("fecha_alta", e.target.value)} />
           </div>
           <div className="field">
-            <label htmlFor="f-expediente">Expediente / orden de compra</label>
+            <label htmlFor="f-expediente">Expediente / sol. de gasto</label>
             <input id="f-expediente" type="text" value={v.expediente} onChange={(e) => set("expediente", e.target.value)} />
           </div>
         </div>

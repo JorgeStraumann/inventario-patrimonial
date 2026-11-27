@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { cargarCategorias, cargarOrganismos, miPerfil } from "../lib/datos";
+import { cargarCategorias, cargarOrganismos, cargarUbicaciones, crearUbicacion, miPerfil } from "../lib/datos";
 import { parsearCampos, type Campo } from "../lib/campos";
-import type { Organismo, Perfil } from "../lib/tipos";
+import type { Organismo, Perfil, Ubicacion } from "../lib/tipos";
 
 export interface Categoria {
   id: string;
@@ -20,7 +20,10 @@ interface EstadoSesion {
   esAdmin: boolean;
   organismos: Organismo[];
   categorias: Categoria[];
+  ubicaciones: Ubicacion[];
   recargarCatalogos: () => Promise<void>;
+  /** Busca la ubicación por nombre (sin importar mayúsculas) y, si no existe, la crea. */
+  resolverUbicacion: (nombre: string) => Promise<string>;
   salir: () => Promise<void>;
 }
 
@@ -31,12 +34,14 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [organismos, setOrganismos] = useState<Organismo[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [ubicaciones, setUbicaciones] = useState<Ubicacion[]>([]);
   const [cargando, setCargando] = useState(true);
   const usuarioActual = useRef<string | null>(null);
 
   const recargarCatalogos = useCallback(async () => {
-    const [orgs, cats] = await Promise.all([cargarOrganismos(), cargarCategorias()]);
+    const [orgs, cats, ubics] = await Promise.all([cargarOrganismos(), cargarCategorias(), cargarUbicaciones()]);
     setOrganismos(orgs);
+    setUbicaciones(ubics);
     setCategorias(cats.map((c) => ({ id: c.id, nombre: c.nombre, activa: c.activa, campos: parsearCampos(c.campos) })));
   }, []);
 
@@ -79,6 +84,16 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     };
   }, [recargarCatalogos]);
 
+  const resolverUbicacion = useCallback(async (nombre: string) => {
+    const n = nombre.trim();
+    const existente = ubicaciones.find((u) => u.nombre.toLowerCase() === n.toLowerCase());
+    if (existente) return existente.id;
+    const id = await crearUbicacion(n);
+    setUbicaciones((prev) => [...prev, { id, nombre: n, edificio: "", piso: "", virtual: false, activa: true }]
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es")));
+    return id;
+  }, [ubicaciones]);
+
   const salir = useCallback(async () => {
     await supabase.auth.signOut();
   }, []);
@@ -93,10 +108,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       esAdmin: activo && perfil?.rol === "admin",
       organismos,
       categorias,
+      ubicaciones,
       recargarCatalogos,
+      resolverUbicacion,
       salir,
     };
-  }, [cargando, sesion, perfil, organismos, categorias, recargarCatalogos, salir]);
+  }, [cargando, sesion, perfil, organismos, categorias, ubicaciones, recargarCatalogos, resolverUbicacion, salir]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

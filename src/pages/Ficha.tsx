@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
-import { BotonConfirmar, Cargando, ChipOrganismo, Etiqueta, PillEstado, useAviso, useUrlsFotos } from "../components/ui";
-import { borrarBien, cargarMovimientos, nombresDe, obtenerBien, trasladarBien, type DatosTraslado } from "../lib/datos";
+import { BotonConfirmar, Cargando, ChipOrganismo, Etiqueta, PillEstado, SelectorUbicacion, useAviso, useUrlsFotos } from "../components/ui";
+import { borrarBien, cargarMovimientos, nombresDe, obtenerBien, trasladarBien } from "../lib/datos";
 import { mostrarAtributo, parsearAtributos } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
-import type { BienFila, Movimiento } from "../lib/tipos";
+import { textoUbicacion, type BienFila, type Movimiento } from "../lib/tipos";
 
 const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-UY", { dateStyle: "medium", timeStyle: "short" });
 const fmtDia = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-UY", { dateStyle: "medium" });
-const ubicacion = (x: { despacho: string; piso: string; edificio: string }) => [x.despacho, x.piso, x.edificio].filter(Boolean).join(" · ");
+const TIPO_MOV = { alta: "Alta en ", traslado: "Traslado a ", correccion: "Corrección: ", importacion: "Importado en " } as const;
 
 export function Ficha() {
   const { numero = "" } = useParams();
@@ -69,18 +69,24 @@ export function Ficha() {
   const atributos = parsearAtributos(bien.atributos);
   const fotoUrl = fotos[fotoActiva] ? urls.get(fotos[fotoActiva].ruta) : undefined;
 
+  const ubic = bien.ubicacion;
+  const codigoAnterior = typeof bien.origen?.codigo_ubicacion === "string" ? bien.origen.codigo_ubicacion : "";
   const datos: [string, string][] = [
     ["Organismo", organismo?.nombre ?? bien.organismo],
     ["Categoría", categoria?.nombre ?? ""],
     ["Descripción", bien.descripcion],
-    ["Edificio", bien.edificio],
-    ["Piso", bien.piso],
-    ["Despacho / sala", bien.despacho],
+    ["Marca / autor", bien.marca],
+    ["Modelo", bien.modelo],
+    ["N° de serie", bien.serie],
+    ["Ubicación", ubic?.nombre ?? ""],
+    ["Piso", ubic?.piso ?? ""],
+    ["Edificio", ubic?.edificio ?? ""],
     ["A cargo de", bien.responsable],
     ...(categoria?.campos ?? []).map((c): [string, string] => [c.etiqueta, mostrarAtributo(c, atributos[c.clave])]),
     ["Fecha de alta", bien.fecha_alta ? fmtDia(bien.fecha_alta) : ""],
-    ["Expediente / OC", bien.expediente],
+    ["Expediente / sol. de gasto", bien.expediente],
     ["Observaciones", bien.observaciones],
+    ["Código de ubicación (sistema anterior)", codigoAnterior],
   ];
 
   return (
@@ -95,7 +101,9 @@ export function Ficha() {
         </div>
         <div className="muted">{[categoria?.nombre, bien.descripcion].filter(Boolean).join(" — ")}</div>
         <div className="eyebrow">Está en</div>
-        <div className="loc-big">{ubicacion(bien) || "Sin ubicación cargada"}</div>
+        <div className={ubic?.virtual || !ubic ? "loc-big sin-ubicar" : "loc-big"}>
+          {ubic?.virtual ? `Sin ubicar — ${ubic.nombre}` : textoUbicacion(ubic) || "Sin ubicación cargada"}
+        </div>
         {bien.responsable && <div className="muted">A cargo de {bien.responsable}</div>}
       </div>
 
@@ -167,8 +175,8 @@ export function Ficha() {
               <li key={m.id}>
                 <div>
                   <div>
-                    <strong>{m.tipo === "alta" ? "Alta en " : m.tipo === "traslado" ? "Traslado a " : "Corrección: "}</strong>
-                    {ubicacion(m) || "sin ubicación"}{m.responsable ? ` — ${m.responsable}` : ""}
+                    <strong>{TIPO_MOV[m.tipo]}</strong>
+                    {m.ubicacion_nombre || "sin ubicación"}{m.responsable ? ` — ${m.responsable}` : ""}
                   </div>
                   {m.nota && <div className="note">{m.nota}</div>}
                   <div className="when">
@@ -193,24 +201,23 @@ export function Ficha() {
 }
 
 function FormTraslado({ bien, onCancelar, onListo }: { bien: BienFila; onCancelar: () => void; onListo: () => void }) {
-  const [d, setD] = useState<DatosTraslado>({
-    edificio: bien.edificio, piso: bien.piso, despacho: "", responsable: bien.responsable, nota: "",
-  });
+  const { resolverUbicacion } = useSesion();
+  const [ubicacion, setUbicacion] = useState("");
+  const [responsable, setResponsable] = useState(bien.responsable);
+  const [nota, setNota] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const campo = (k: keyof DatosTraslado) => ({
-    id: `tr-${k}`, value: d[k], onChange: (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value }),
-  });
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
-    if (!d.despacho.trim()) {
-      setError("Indicá el despacho o sala de destino.");
+    if (!ubicacion.trim()) {
+      setError("Indicá a qué ubicación se lleva.");
       return;
     }
     setGuardando(true);
     try {
-      await trasladarBien(bien.id, d);
+      const ubicacion_id = await resolverUbicacion(ubicacion);
+      await trasladarBien(bien.id, { ubicacion_id, responsable, nota });
       onListo();
     } catch (err) {
       setError(mensajeError(err));
@@ -219,20 +226,24 @@ function FormTraslado({ bien, onCancelar, onListo }: { bien: BienFila; onCancela
   }
 
   return (
-    <form className="panel" onSubmit={(e) => void guardar(e)}>
+    <form className="panel" onSubmit={(e) => void guardar(e)}
+      onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
       <h2>Registrar traslado</h2>
-      <p className="note">Anotá a dónde se lleva. La ubicación actual ({ubicacion(bien) || "sin ubicación"}) queda en el historial.</p>
-      <div className="grid2">
-        <div className="field"><label htmlFor="tr-edificio">Edificio</label><input type="text" list="dl-edif" {...campo("edificio")} /></div>
-        <div className="field"><label htmlFor="tr-piso">Piso</label><input type="text" list="dl-piso" {...campo("piso")} /></div>
-      </div>
-      <div className="grid2">
-        <div className="field"><label htmlFor="tr-despacho">Despacho / sala *</label><input type="text" autoFocus {...campo("despacho")} /></div>
-        <div className="field"><label htmlFor="tr-responsable">A cargo de</label><input type="text" {...campo("responsable")} /></div>
-      </div>
+      <p className="note">La ubicación actual ({textoUbicacion(bien.ubicacion) || "sin ubicación"}) queda en el historial.</p>
       <div className="field">
-        <label htmlFor="tr-nota">Motivo o nota</label>
-        <input type="text" placeholder="Ej. Cambio de despacho, limpieza, depósito" {...campo("nota")} />
+        <label htmlFor="tr-ubicacion">Nueva ubicación *</label>
+        <SelectorUbicacion id="tr-ubicacion" valor={ubicacion} onCambio={setUbicacion} autoFocus />
+      </div>
+      <div className="grid2">
+        <div className="field">
+          <label htmlFor="tr-responsable">A cargo de</label>
+          <input id="tr-responsable" type="text" value={responsable} onChange={(e) => setResponsable(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="tr-nota">Motivo o nota</label>
+          <input id="tr-nota" type="text" value={nota} onChange={(e) => setNota(e.target.value)}
+            placeholder="Ej. Cambio de despacho, apareció en otra sala" />
+        </div>
       </div>
       {error && <p className="err-text" role="alert">{error}</p>}
       <div className="actions">

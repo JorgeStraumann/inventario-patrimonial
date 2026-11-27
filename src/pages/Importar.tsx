@@ -1,0 +1,182 @@
+import { useRef, useState } from "react";
+import { useSesion } from "../hooks/sesion";
+import { importarLote, type ResultadoLote } from "../lib/datos";
+import { FormatoNoReconocido, leerHoja, type HojaLeida } from "../lib/importar";
+import { mensajeError } from "../lib/supabase";
+
+// Tandas chicas: cada una corre en la base en ~1 segundo, lejos del límite de tiempo de la API.
+const TAMANO_LOTE = 200;
+
+type Estado =
+  | { paso: "elegir" }
+  | { paso: "leyendo" }
+  | { paso: "revisar"; archivo: string; hoja: HojaLeida }
+  | { paso: "importando"; hoja: HojaLeida; hechas: number }
+  | { paso: "listo"; hoja: HojaLeida; resultado: ResultadoLote; interrumpido?: string };
+
+export function Importar() {
+  const { recargarCatalogos } = useSesion();
+  const [estado, setEstado] = useState<Estado>({ paso: "elegir" });
+  const [actualizar, setActualizar] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cancelar = useRef(false);
+
+  async function leer(archivo: File) {
+    setError(null);
+    if (!/\.xlsx$/i.test(archivo.name)) {
+      setError("El archivo tiene que ser un Excel .xlsx (el que exporta Easy Management).");
+      return;
+    }
+    setEstado({ paso: "leyendo" });
+    try {
+      const { readSheet } = await import("read-excel-file/browser");
+      const datos = await readSheet(archivo);
+      const hoja = leerHoja(datos);
+      setEstado({ paso: "revisar", archivo: archivo.name, hoja });
+    } catch (e) {
+      setError(e instanceof FormatoNoReconocido ? e.message : "No se pudo leer el Excel. Verificá que sea el reporte exportado, sin modificar.");
+      setEstado({ paso: "elegir" });
+    }
+  }
+
+  async function importar(hoja: HojaLeida) {
+    cancelar.current = false;
+    const total: ResultadoLote = { insertados: 0, actualizados: 0, omitidos: 0, errores: [] };
+    setEstado({ paso: "importando", hoja, hechas: 0 });
+    let interrumpido: string | undefined;
+    for (let i = 0; i < hoja.filas.length; i += TAMANO_LOTE) {
+      if (cancelar.current) {
+        interrumpido = "Importación detenida. Lo ya importado quedó guardado; podés volver a importar el mismo archivo para completar.";
+        break;
+      }
+      const lote = hoja.filas.slice(i, i + TAMANO_LOTE);
+      try {
+        let r: ResultadoLote;
+        try {
+          r = await importarLote(lote, actualizar);
+        } catch {
+          // Un corte de red momentáneo: se reintenta una vez.
+          await new Promise((res) => setTimeout(res, 2000));
+          r = await importarLote(lote, actualizar);
+        }
+        total.insertados += r.insertados;
+        total.actualizados += r.actualizados;
+        total.omitidos += r.omitidos;
+        total.errores.push(...r.errores);
+      } catch (e) {
+        interrumpido = `Se interrumpió en la fila ${lote[0]?.fila ?? "?"}: ${mensajeError(e)} Lo anterior quedó guardado; volvé a importar el mismo archivo para seguir.`;
+        break;
+      }
+      setEstado({ paso: "importando", hoja, hechas: Math.min(i + TAMANO_LOTE, hoja.filas.length) });
+    }
+    await recargarCatalogos().catch(() => undefined);
+    setEstado({ paso: "listo", hoja, resultado: total, interrumpido });
+  }
+
+  return (
+    <div className="panel">
+      <h2>Importar desde Easy Management</h2>
+
+      {(estado.paso === "elegir" || estado.paso === "leyendo") && (
+        <>
+          <ol className="pasos">
+            <li>En Easy Management: <b>Reportes → Todos los Activos desde 2017</b> y exportalo a Excel.</li>
+            <li>Elegí ese archivo acá. Se lee en tu navegador y te muestro un resumen antes de cargar nada.</li>
+          </ol>
+          <p className="note">
+            Los tipos se convierten en categorías y los depósitos en ubicaciones ("NUBE INVENTARIOS" queda como "sin ubicar").
+            Los bienes que ya existen en la app no se tocan, salvo que lo pidas. Podés importar el mismo archivo
+            más de una vez: nunca duplica.
+          </p>
+          <label className="btn primary filebtn">
+            {estado.paso === "leyendo" ? "Leyendo el Excel…" : "Elegir el Excel (.xlsx)"}
+            <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              disabled={estado.paso === "leyendo"} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void leer(f); }} />
+          </label>
+        </>
+      )}
+
+      {estado.paso === "revisar" && (
+        <>
+          <p><b>{estado.archivo}</b></p>
+          <dl className="kv">
+            <div className="kv-row"><dt>Bienes para importar</dt><dd>{estado.hoja.filas.length.toLocaleString("es-UY")}</dd></div>
+            <div className="kv-row"><dt>Categorías distintas</dt><dd>{new Set(estado.hoja.filas.map((f) => f.tipo)).size}</dd></div>
+            <div className="kv-row"><dt>Ubicaciones distintas</dt><dd>{new Set(estado.hoja.filas.map((f) => f.ubicacion.toLowerCase())).size}</dd></div>
+            <div className="kv-row"><dt>Números repetidos</dt><dd>{estado.hoja.repetidos.length} (se importa solo la primera fila de cada uno)</dd></div>
+            <div className="kv-row"><dt>Filas sin número</dt><dd>{estado.hoja.sinNumero.length} (no se importan)</dd></div>
+          </dl>
+          <Repetidos hoja={estado.hoja} />
+          <label className="check">
+            <input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} />
+            Actualizar también los bienes que ya existen en la app (descripción, marca, serie, categoría y ubicación)
+          </label>
+          {actualizar && (
+            <p className="note aviso">Ojo: si un bien se trasladó en la app, vuelve a la ubicación que dice el Excel.
+              Usalo solo mientras se siga trabajando en el sistema anterior.</p>
+          )}
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={() => void importar(estado.hoja)}>
+              Importar {estado.hoja.filas.length.toLocaleString("es-UY")} bienes
+            </button>
+            <button type="button" className="btn" onClick={() => setEstado({ paso: "elegir" })}>Elegir otro archivo</button>
+          </div>
+        </>
+      )}
+
+      {estado.paso === "importando" && (
+        <>
+          <p>Importando… {estado.hechas.toLocaleString("es-UY")} de {estado.hoja.filas.length.toLocaleString("es-UY")}</p>
+          <progress className="progreso" max={estado.hoja.filas.length} value={estado.hechas} />
+          <p className="note">Dejá esta pantalla abierta hasta que termine (unos minutos para miles de bienes).</p>
+          <div className="actions"><button type="button" className="btn" onClick={() => { cancelar.current = true; }}>Detener</button></div>
+        </>
+      )}
+
+      {estado.paso === "listo" && (
+        <>
+          {estado.interrumpido ? <p className="err-text" role="alert">{estado.interrumpido}</p> : <div className="banner">Importación terminada.</div>}
+          <dl className="kv">
+            <div className="kv-row"><dt>Nuevos</dt><dd>{estado.resultado.insertados.toLocaleString("es-UY")}</dd></div>
+            <div className="kv-row"><dt>Actualizados</dt><dd>{estado.resultado.actualizados.toLocaleString("es-UY")}</dd></div>
+            <div className="kv-row"><dt>Ya existían (sin cambios)</dt><dd>{estado.resultado.omitidos.toLocaleString("es-UY")}</dd></div>
+            <div className="kv-row"><dt>Con error</dt><dd>{estado.resultado.errores.length}</dd></div>
+          </dl>
+          {estado.resultado.errores.length > 0 && (
+            <>
+              <h3>Filas que no se importaron</h3>
+              <p className="note">Corregilas en el sistema anterior (o cargalas a mano en la app con el número correcto).</p>
+              <div className="tabla-scroll">
+                <table className="tabla">
+                  <thead><tr><th>Fila</th><th>Número</th><th>Motivo</th></tr></thead>
+                  <tbody>
+                    {estado.resultado.errores.map((e, i) => (
+                      <tr key={i}><td>{e.fila ?? ""}</td><td className="mono">{e.numero ?? ""}</td><td>{e.motivo}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          <Repetidos hoja={estado.hoja} />
+          <div className="actions"><button type="button" className="btn" onClick={() => setEstado({ paso: "elegir" })}>Importar otro archivo</button></div>
+        </>
+      )}
+
+      {error && <p className="err-text" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function Repetidos({ hoja }: { hoja: HojaLeida }) {
+  if (!hoja.repetidos.length) return null;
+  return (
+    <details>
+      <summary>Ver los {hoja.repetidos.length} números repetidos (dos bienes con la misma etiqueta)</summary>
+      <p className="note">Se importó la primera fila de cada uno. Revisá físicamente cuál es cuál y re-etiquetá el otro.</p>
+      <ul className="lista-simple">
+        {hoja.repetidos.map((r) => <li key={r.numero}><span className="mono">{r.numero}</span> — filas {r.filas.join(", ")}</li>)}
+      </ul>
+    </details>
+  );
+}

@@ -1,10 +1,11 @@
 import { supabase } from "./supabase";
 import { organismoDeNumero } from "./numero";
 import { prepararFoto } from "./imagen";
-import type { BienEntrada, BienFila, CategoriaFila, Estado, FotoFila, Movimiento, Organismo, Perfil, Rol, UsuarioAdmin } from "./tipos";
+import type { FilaImportacion } from "./importar";
+import type { BienEntrada, BienFila, CategoriaFila, Estado, FotoFila, Movimiento, Organismo, Perfil, Rol, Ubicacion, UsuarioAdmin } from "./tipos";
 
 const BUCKET = "fotos";
-const COLUMNAS_BIEN = "*, bien_fotos(id, ruta, orden)";
+const COLUMNAS_BIEN = "*, bien_fotos(id, ruta, orden), ubicacion:ubicaciones(id, nombre, edificio, piso, virtual)";
 
 function ordenarFotos(b: BienFila): BienFila {
   return { ...b, bien_fotos: [...(b.bien_fotos ?? [])].sort((x, y) => x.orden - y.orden) };
@@ -19,18 +20,49 @@ export async function cargarOrganismos(): Promise<Organismo[]> {
 }
 
 export async function cargarCategorias(): Promise<CategoriaFila[]> {
-  const { data, error } = await supabase.from("categorias").select("id, nombre, campos, activa").order("nombre")
+  const { data, error } = await supabase.from("categorias").select("id, nombre, campos, activa, codigo_externo").order("nombre")
     .overrideTypes<CategoriaFila[], { merge: false }>();
   if (error) throw error;
   return data;
 }
 
+/** Todas las ubicaciones (de a 1000, por el límite de la API). */
+export async function cargarUbicaciones(): Promise<Ubicacion[]> {
+  const out: Ubicacion[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await supabase.from("ubicaciones").select("id, nombre, edificio, piso, virtual, activa")
+      .order("nombre").range(desde, desde + 999).overrideTypes<Ubicacion[], { merge: false }>();
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+
+export async function crearUbicacion(nombre: string): Promise<string> {
+  const { data, error } = await supabase.from("ubicaciones").insert({ nombre: nombre.trim() }).select("id").single();
+  if (error) throw error;
+  return (data as unknown as { id: string }).id;
+}
+
+export async function actualizarUbicacion(id: string, cambios: Partial<Omit<Ubicacion, "id">>): Promise<void> {
+  const { error } = await supabase.from("ubicaciones").update(cambios).eq("id", id);
+  if (error) throw error;
+}
+
+/** Marcas ya cargadas, para sugerirlas. */
+export async function cargarMarcas(): Promise<string[]> {
+  const { data, error } = await supabase.from("marcas_usadas").select("marca").order("marca").limit(2000)
+    .overrideTypes<{ marca: string }[], { merge: false }>();
+  if (error) throw error;
+  return data.map((m) => m.marca);
+}
+
 // ---------- bienes ----------
 
-/** Busca por números completos y, si no aparece, por el texto exacto del QR. */
-export async function buscarBienes(numeros: string[], textoQr?: string): Promise<BienFila[]> {
-  if (numeros.length) {
-    const { data, error } = await supabase.from("bienes").select(COLUMNAS_BIEN).in("numero", numeros)
+/** Busca por claves (prefijo + número sin ceros) y, si no aparece, por el texto exacto del QR. */
+export async function buscarBienes(claves: string[], textoQr?: string): Promise<BienFila[]> {
+  if (claves.length) {
+    const { data, error } = await supabase.from("bienes").select(COLUMNAS_BIEN).in("clave", claves)
       .overrideTypes<BienFila[], { merge: false }>();
     if (error) throw error;
     if (data.length) return data.map(ordenarFotos);
@@ -64,6 +96,8 @@ export interface FiltrosListado {
   organismo: string;
   categoria: string;
   estado: string;
+  /** id de ubicación, o "pendientes" para los que están sin ubicar (sin ubicación o en una virtual). */
+  ubicacion: string;
 }
 
 /** Escapa los comodines de LIKE para buscar el texto tal cual. */
@@ -71,8 +105,16 @@ function escaparLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => "\\" + c);
 }
 
-export async function listarBienes(f: FiltrosListado, desde: number, cantidad: number): Promise<{ filas: BienFila[]; total: number }> {
+const UUID = /^[0-9a-f-]{36}$/i;
+
+export async function listarBienes(f: FiltrosListado, desde: number, cantidad: number, virtuales: string[] = []): Promise<{ filas: BienFila[]; total: number }> {
   let q = supabase.from("bienes").select(COLUMNAS_BIEN, { count: "exact" });
+  if (f.ubicacion === "pendientes") {
+    const ids = virtuales.filter((v) => UUID.test(v));
+    q = ids.length ? q.or(`ubicacion_id.is.null,ubicacion_id.in.(${ids.join(",")})`) : q.is("ubicacion_id", null);
+  } else if (UUID.test(f.ubicacion)) {
+    q = q.eq("ubicacion_id", f.ubicacion);
+  }
   if (f.organismo) q = q.eq("organismo", f.organismo);
   if (f.categoria) q = q.eq("categoria_id", f.categoria);
   if (f.estado) q = q.eq("estado", f.estado);
@@ -93,12 +135,21 @@ export async function ultimosBienes(cantidad: number): Promise<BienFila[]> {
 
 export async function contarPorOrganismo(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
-  await Promise.all(["CA", "CS", "CR"].map(async (org) => {
+  await Promise.all(["CA", "CS", "CR", "PA"].map(async (org) => {
     const { count, error } = await supabase.from("bienes").select("id", { count: "exact", head: true }).eq("organismo", org);
     if (error) throw error;
     out[org] = count ?? 0;
   }));
   return out;
+}
+
+/** Bienes sin ubicar: sin ubicación o en una ubicación virtual (como la "nube"). */
+export async function contarSinUbicar(virtuales: string[]): Promise<number> {
+  const ids = virtuales.filter((v) => UUID.test(v));
+  const q = supabase.from("bienes").select("id", { count: "exact", head: true });
+  const { count, error } = ids.length ? await q.or(`ubicacion_id.is.null,ubicacion_id.in.(${ids.join(",")})`) : await q.is("ubicacion_id", null);
+  if (error) throw error;
+  return count ?? 0;
 }
 
 /** Todos los bienes (para exportar), de a 1000. */
@@ -119,9 +170,10 @@ function filaDesdeEntrada(e: BienEntrada) {
     organismo: organismoDeNumero(e.numero),
     categoria_id: e.categoria_id,
     descripcion: e.descripcion,
-    edificio: e.edificio,
-    piso: e.piso,
-    despacho: e.despacho,
+    marca: e.marca,
+    modelo: e.modelo,
+    serie: e.serie,
+    ubicacion_id: e.ubicacion_id,
     responsable: e.responsable,
     estado: e.estado,
     atributos: e.atributos,
@@ -151,9 +203,7 @@ export async function cambiarEstado(id: string, estado: Estado): Promise<void> {
 }
 
 export interface DatosTraslado {
-  edificio: string;
-  piso: string;
-  despacho: string;
+  ubicacion_id: string;
   responsable: string;
   nota: string;
 }
@@ -161,13 +211,26 @@ export interface DatosTraslado {
 export async function trasladarBien(id: string, t: DatosTraslado): Promise<void> {
   const { error } = await supabase.rpc("trasladar_bien", {
     p_bien_id: id,
-    p_edificio: t.edificio,
-    p_piso: t.piso,
-    p_despacho: t.despacho,
+    p_ubicacion_id: t.ubicacion_id,
     p_responsable: t.responsable,
     p_nota: t.nota,
   });
   if (error) throw error;
+}
+
+// ---------- importación desde el sistema anterior ----------
+
+export interface ResultadoLote {
+  insertados: number;
+  actualizados: number;
+  omitidos: number;
+  errores: { fila: number | null; numero: string | null; motivo: string }[];
+}
+
+export async function importarLote(filas: FilaImportacion[], actualizar: boolean): Promise<ResultadoLote> {
+  const { data, error } = await supabase.rpc("importar_bienes", { p_filas: filas, p_actualizar: actualizar });
+  if (error) throw error;
+  return data as unknown as ResultadoLote;
 }
 
 export async function borrarBien(b: BienFila): Promise<void> {
