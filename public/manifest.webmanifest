@@ -1,0 +1,17 @@
+{
+  "name": "Inventario Patrimonial — Parlamento del Uruguay",
+  "short_name": "Inventario",
+  "description": "Identificá un bien escaneando su etiqueta: qué es, dónde está y su historial.",
+  "lang": "es-UY",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f3ef",
+  "theme_color": "#0d5a54",
+  "icons": [
+    { "src": "/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

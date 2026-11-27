@@ -1,0 +1,25 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+/** Falta configurar las variables de entorno (se muestra un aviso en lugar de la app). */
+export const configuracionFaltante = !url || !anonKey;
+
+// La anon key es pública: lo que cada usuario puede ver o cambiar lo deciden las políticas RLS.
+export const supabase: SupabaseClient = createClient(url ?? "http://localhost", anonKey ?? "sin-configurar", {
+  auth: { persistSession: true, autoRefreshToken: true },
+});
+
+/** Mensaje entendible para errores de la base. */
+export function mensajeError(e: unknown): string {
+  const msg = typeof e === "object" && e !== null && "message" in e ? String((e as { message: unknown }).message) : "";
+  const code = typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : "";
+  if (code === "23505") return "Ya existe un bien con ese número.";
+  if (code === "42501" || /row-level security/i.test(msg)) return "No tenés permiso para hacer esto.";
+  if (/Failed to fetch|NetworkError|network/i.test(msg)) return "Sin conexión. Revisá la red y probá de nuevo.";
+  if (/Invalid login credentials/i.test(msg)) return "Email o contraseña incorrectos.";
+  // Mensajes propios de la base (triggers y funciones) ya vienen en español.
+  if (/[áéíóúñ]|No (tenés|existe|podés)|Falta|letra/i.test(msg)) return msg;
+  return "Algo salió mal. Probá de nuevo en un momento.";
+}

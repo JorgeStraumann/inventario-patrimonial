@@ -1,0 +1,101 @@
+import type { CodigoOrganismo } from "./numero";
+
+export type Rol = "admin" | "editor" | "consulta";
+export type Estado = "bueno" | "regular" | "malo" | "baja";
+
+export const ESTADOS: Readonly<Record<Estado, string>> = {
+  bueno: "Bueno",
+  regular: "Regular",
+  malo: "Malo",
+  baja: "Dado de baja",
+};
+
+export const ROLES: Readonly<Record<Rol, string>> = {
+  admin: "Administrador",
+  editor: "Editor",
+  consulta: "Consulta",
+};
+
+export interface Organismo {
+  codigo: CodigoOrganismo;
+  letra: string;
+  nombre: string;
+  nombre_corto: string;
+}
+
+export interface CategoriaFila {
+  id: string;
+  nombre: string;
+  campos: unknown;
+  activa: boolean;
+}
+
+export interface FotoFila {
+  id: string;
+  ruta: string;
+  orden: number;
+}
+
+export interface BienFila {
+  id: string;
+  numero: string;
+  organismo: CodigoOrganismo;
+  categoria_id: string;
+  descripcion: string;
+  edificio: string;
+  piso: string;
+  despacho: string;
+  responsable: string;
+  estado: Estado;
+  atributos: unknown;
+  fecha_alta: string | null;
+  expediente: string;
+  observaciones: string;
+  qr_texto: string;
+  creado_en: string;
+  creado_por: string | null;
+  actualizado_en: string;
+  actualizado_por: string | null;
+  bien_fotos?: FotoFila[];
+}
+
+export interface Movimiento {
+  id: number;
+  fecha: string;
+  tipo: "alta" | "traslado" | "correccion";
+  edificio: string;
+  piso: string;
+  despacho: string;
+  responsable: string;
+  nota: string;
+  usuario: string | null;
+}
+
+export interface Perfil {
+  id: string;
+  nombre: string;
+  rol: Rol;
+  activo: boolean;
+}
+
+export interface UsuarioAdmin extends Perfil {
+  email: string;
+  creado_en: string;
+}
+
+/** Datos editables de un bien (lo que manda el formulario). */
+export interface BienEntrada {
+  numero: string;
+  categoria_id: string;
+  descripcion: string;
+  edificio: string;
+  piso: string;
+  despacho: string;
+  responsable: string;
+  estado: Estado;
+  atributos: Record<string, string | number>;
+  fecha_alta: string | null;
+  expediente: string;
+  observaciones: string;
+  qr_texto: string;
+}

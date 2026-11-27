@@ -1,0 +1,91 @@
+# Inventario Patrimonial — Parlamento del Uruguay
+
+App web instalable para identificar los bienes del Parlamento escaneando su etiqueta
+(QR + número, por ejemplo `A00000016812`): qué es, en qué despacho está, fotos e historial de traslados.
+
+- **Letra de la etiqueta → organismo:** `A` Comisión Administrativa · `S` Cámara de Senadores · `R` Cámara de Representantes (Diputados).
+- **Lectores Bluebird** (o cualquier lector en modo teclado), **cámara del celular** o número escrito a mano.
+- **Categorías configurables** (Alfombra viene cargada; se agregan Sillas, Escritorios, etc. desde la app, cada una con sus datos propios).
+- **Roles:** Administrador (usuarios, categorías, eliminar), Editor (cargar, editar, trasladar), Consulta (solo mirar).
+- Exportación a planilla CSV para Excel.
+
+Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · Netlify.
+
+## Puesta en marcha
+
+### 1. Base de datos (Supabase)
+
+1. En el proyecto de Supabase, abrí **SQL Editor → New query**, pegá el contenido de
+   `supabase/migrations/20261127000001_esquema_inicial.sql` y tocá **Run**.
+   (Con la CLI: `npx supabase link --project-ref <ref>` y `npx supabase db push`.)
+2. **Authentication → Sign In / Providers → Email:** desactivá **Allow new users to sign up**.
+   Las cuentas las crea un administrador. Aunque alguien se registrara, su cuenta queda inactiva y no ve nada.
+3. Creá tu usuario: **Authentication → Users → Add user → Create new user** (email, contraseña, marcá *Auto Confirm User*).
+4. Hacete administrador en el **SQL Editor** (cambiá el email):
+
+   ```sql
+   update public.perfiles
+      set rol = 'admin', activo = true, nombre = 'Tu nombre'
+    where id = (select id from auth.users where email = 'tu-email@ejemplo.com');
+   ```
+
+### 2. Publicación (Netlify)
+
+1. **Add new site → Import an existing project → GitHub** → este repositorio. Netlify lee `netlify.toml` solo.
+2. En **Site configuration → Environment variables** agregá:
+   - `VITE_SUPABASE_URL` = `https://<ref>.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY` = la clave pública del proyecto (Supabase → **Project Settings → API Keys**: *anon* o *publishable*).
+   **Nunca** la `service_role` / *secret*.
+3. **Deploys → Trigger deploy**.
+
+### 3. Usuarios
+
+Para cada compañero: crealo en Supabase (**Authentication → Users → Add user**), y en la app,
+**Admin → Usuarios**, poné su nombre, elegí el rol y tocá **Activar**.
+
+### 4. Instalar en los Bluebird / celulares
+
+Abrí la dirección de Netlify en Chrome → menú ⋮ → **Agregar a la pantalla principal** (o **Instalar app**).
+
+**Lector Bluebird:** en la app de configuración del escáner del equipo, la salida tiene que ser
+**modo teclado** (keyboard / keyboard wedge) con **Enter** al final de cada lectura.
+Prueba rápida: escaneá una etiqueta dentro de cualquier campo de texto; tiene que aparecer `A00000016812`.
+
+## Desarrollo
+
+```bash
+npm install
+cp .env.example .env   # completar con los datos del proyecto
+npm run dev
+```
+
+| Comando | Qué hace |
+|---|---|
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` | Typecheck + build de producción |
+| `npm run typecheck` | Solo TypeScript |
+| `npm test` | Pruebas unitarias (Vitest) |
+| `npm run test:db` | Aplica las migraciones en un Postgres local descartable y prueba las políticas RLS (requiere PostgreSQL 15+ instalado) |
+
+## Cómo está armado
+
+- `supabase/migrations/` — esquema, triggers, RLS y bucket de fotos. Todo cambio de base es una migración nueva.
+- `supabase/tests/` — pruebas de RLS contra Postgres local (`stubs.sql` imita lo mínimo de Supabase).
+- `src/lib/numero.ts` — formato del número de inventario y letra → organismo.
+- `src/lib/lector.ts` — detección del lector en modo teclado (ráfagas rápidas terminadas en Enter).
+- `src/lib/datos.ts` — todas las consultas a Supabase.
+- `src/pages/` — pantallas: Buscar, Ficha, FormBien (alta/edición), Listado, Admin, Cuenta.
+
+### Seguridad
+
+- La clave pública de Supabase viaja en la app a propósito: lo que cada usuario puede hacer lo deciden las
+  políticas **RLS** de la base (todas las tablas las tienen). Las cuentas nuevas nacen inactivas.
+- El organismo se deduce **en la base** a partir de la letra del número; el historial de ubicaciones lo escriben
+  solo triggers de la base, no la app.
+- Las fotos están en un bucket privado y se ven con enlaces firmados que vencen en una hora. Se re-codifican en el
+  teléfono antes de subir (se eliminan los metadatos, incluida la ubicación GPS).
+
+### Plan gratis de Supabase
+
+Un proyecto gratuito se pausa tras una semana sin uso (se reactiva desde el panel). Si la app pasa a uso
+oficial diario, conviene el plan pago.

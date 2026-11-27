@@ -1,0 +1,244 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { useSesion } from "../hooks/sesion";
+import { BotonConfirmar, Cargando, ChipOrganismo, Etiqueta, PillEstado, useAviso, useUrlsFotos } from "../components/ui";
+import { borrarBien, cargarMovimientos, nombresDe, obtenerBien, trasladarBien, type DatosTraslado } from "../lib/datos";
+import { mostrarAtributo, parsearAtributos } from "../lib/campos";
+import { mensajeError } from "../lib/supabase";
+import type { BienFila, Movimiento } from "../lib/tipos";
+
+const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-UY", { dateStyle: "medium", timeStyle: "short" });
+const fmtDia = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-UY", { dateStyle: "medium" });
+const ubicacion = (x: { despacho: string; piso: string; edificio: string }) => [x.despacho, x.piso, x.edificio].filter(Boolean).join(" · ");
+
+export function Ficha() {
+  const { numero = "" } = useParams();
+  const { puedeEditar, esAdmin, categorias, organismos } = useSesion();
+  const navegar = useNavigate();
+  const via = (useLocation().state as { via?: string } | null)?.via;
+  const avisar = useAviso();
+  const [bien, setBien] = useState<BienFila | null | undefined>(undefined);
+  const [movs, setMovs] = useState<Movimiento[]>([]);
+  const [nombres, setNombres] = useState<Map<string, string>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const [fotoActiva, setFotoActiva] = useState(0);
+  const [ampliada, setAmpliada] = useState<string | null>(null);
+  const [traslado, setTraslado] = useState(false);
+
+  const cargar = useCallback(async () => {
+    try {
+      const b = await obtenerBien(numero);
+      setBien(b);
+      if (b) {
+        const m = await cargarMovimientos(b.id);
+        setMovs(m);
+        setNombres(new Map(await nombresDe([...m.map((x) => x.usuario), b.actualizado_por])));
+      }
+    } catch (e) {
+      setError(mensajeError(e));
+    }
+  }, [numero]);
+
+  useEffect(() => {
+    setBien(undefined);
+    setFotoActiva(0);
+    setTraslado(false);
+    void cargar();
+  }, [cargar]);
+
+  const fotos = useMemo(() => bien?.bien_fotos ?? [], [bien]);
+  const urls = useUrlsFotos(fotos.map((f) => f.ruta));
+
+  if (error) return <div className="panel"><p className="err-text">{error}</p></div>;
+  if (bien === undefined) return <Cargando />;
+  if (bien === null) {
+    return (
+      <div className="panel empty">
+        <h3>No encontré el bien <Etiqueta numero={numero} /></h3>
+        <p>Puede que no esté registrado todavía o que lo hayan eliminado.</p>
+        <div className="actions">
+          {puedeEditar && <Link className="btn primary" to={`/nuevo?numero=${encodeURIComponent(numero)}`}>Registrarlo</Link>}
+          <Link className="btn" to="/">Volver a buscar</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const categoria = categorias.find((c) => c.id === bien.categoria_id);
+  const organismo = organismos.find((o) => o.codigo === bien.organismo);
+  const atributos = parsearAtributos(bien.atributos);
+  const fotoUrl = fotos[fotoActiva] ? urls.get(fotos[fotoActiva].ruta) : undefined;
+
+  const datos: [string, string][] = [
+    ["Organismo", organismo?.nombre ?? bien.organismo],
+    ["Categoría", categoria?.nombre ?? ""],
+    ["Descripción", bien.descripcion],
+    ["Edificio", bien.edificio],
+    ["Piso", bien.piso],
+    ["Despacho / sala", bien.despacho],
+    ["A cargo de", bien.responsable],
+    ...(categoria?.campos ?? []).map((c): [string, string] => [c.etiqueta, mostrarAtributo(c, atributos[c.clave])]),
+    ["Fecha de alta", bien.fecha_alta ? fmtDia(bien.fecha_alta) : ""],
+    ["Expediente / OC", bien.expediente],
+    ["Observaciones", bien.observaciones],
+  ];
+
+  return (
+    <section className="view">
+      {via && <div className="banner">{via === "qr" ? "Encontrado por el código QR." : "Encontrado por número."}</div>}
+
+      <div className="ficha-head">
+        <div className="line">
+          <Etiqueta numero={bien.numero} grande />
+          <ChipOrganismo codigo={bien.organismo} largo />
+          <PillEstado estado={bien.estado} />
+        </div>
+        <div className="muted">{[categoria?.nombre, bien.descripcion].filter(Boolean).join(" — ")}</div>
+        <div className="eyebrow">Está en</div>
+        <div className="loc-big">{ubicacion(bien) || "Sin ubicación cargada"}</div>
+        {bien.responsable && <div className="muted">A cargo de {bien.responsable}</div>}
+      </div>
+
+      {fotos.length ? (
+        <div className="gallery">
+          <button type="button" className="main" onClick={() => fotoUrl && setAmpliada(fotoUrl)} aria-label="Ampliar foto">
+            {fotoUrl ? <img src={fotoUrl} alt={`Foto del bien ${bien.numero}`} /> : <span className="spinner" />}
+          </button>
+          {fotos.length > 1 && (
+            <div className="strip">
+              {fotos.map((f, i) => (
+                <button key={f.id} type="button" aria-pressed={i === fotoActiva} aria-label={`Foto ${i + 1}`} onClick={() => setFotoActiva(i)}>
+                  {urls.get(f.ruta) ? <img src={urls.get(f.ruta)} alt="" loading="lazy" /> : <span className="thumb" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="nophoto">Este bien todavía no tiene foto.</div>
+      )}
+
+      {(puedeEditar || esAdmin) && (
+        <div className="actions">
+          {puedeEditar && <button type="button" className="btn primary" onClick={() => setTraslado(true)}>Registrar traslado</button>}
+          {puedeEditar && <Link className="btn" to={`/bien/${bien.numero}/editar`}>Editar ficha y fotos</Link>}
+          {esAdmin && (
+            <BotonConfirmar confirmar="Tocá de nuevo para eliminar" onConfirm={() => {
+              borrarBien(bien)
+                .then(() => {
+                  avisar(`Bien ${bien.numero} eliminado`);
+                  navegar("/listado");
+                })
+                .catch((e: unknown) => avisar(mensajeError(e)));
+            }}>Eliminar</BotonConfirmar>
+          )}
+        </div>
+      )}
+
+      {traslado && (
+        <FormTraslado bien={bien} onCancelar={() => setTraslado(false)} onListo={() => {
+          setTraslado(false);
+          avisar("Traslado registrado");
+          void cargar();
+        }} />
+      )}
+
+      <div className="panel">
+        <h2>Datos</h2>
+        <dl className="kv">
+          {datos.filter(([, v]) => v).map(([k, v]) => (
+            <div key={k} className="kv-row"><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+          {bien.qr_texto && bien.qr_texto !== bien.numero && (
+            <div className="kv-row"><dt>Contenido del QR</dt><dd className="mono">{bien.qr_texto}</dd></div>
+          )}
+        </dl>
+        <p className="note">
+          Última modificación: {fmtFecha(bien.actualizado_en)}
+          {bien.actualizado_por && nombres.get(bien.actualizado_por) ? ` por ${nombres.get(bien.actualizado_por)}` : ""}
+        </p>
+      </div>
+
+      {movs.length > 0 && (
+        <div className="panel">
+          <h2>Historial de ubicaciones</h2>
+          <ol className="hist">
+            {movs.map((m) => (
+              <li key={m.id}>
+                <div>
+                  <div>
+                    <strong>{m.tipo === "alta" ? "Alta en " : m.tipo === "traslado" ? "Traslado a " : "Corrección: "}</strong>
+                    {ubicacion(m) || "sin ubicación"}{m.responsable ? ` — ${m.responsable}` : ""}
+                  </div>
+                  {m.nota && <div className="note">{m.nota}</div>}
+                  <div className="when">
+                    {fmtFecha(m.fecha)}{m.usuario && nombres.get(m.usuario) ? ` · ${nombres.get(m.usuario)}` : ""}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      <Link className="btn" to="/">Escanear otro</Link>
+
+      {ampliada && (
+        <div className="lightbox" onClick={() => setAmpliada(null)} role="dialog" aria-label="Foto ampliada">
+          <img src={ampliada} alt={`Foto ampliada del bien ${bien.numero}`} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FormTraslado({ bien, onCancelar, onListo }: { bien: BienFila; onCancelar: () => void; onListo: () => void }) {
+  const [d, setD] = useState<DatosTraslado>({
+    edificio: bien.edificio, piso: bien.piso, despacho: "", responsable: bien.responsable, nota: "",
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const campo = (k: keyof DatosTraslado) => ({
+    id: `tr-${k}`, value: d[k], onChange: (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value }),
+  });
+
+  async function guardar(e: FormEvent) {
+    e.preventDefault();
+    if (!d.despacho.trim()) {
+      setError("Indicá el despacho o sala de destino.");
+      return;
+    }
+    setGuardando(true);
+    try {
+      await trasladarBien(bien.id, d);
+      onListo();
+    } catch (err) {
+      setError(mensajeError(err));
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <form className="panel" onSubmit={(e) => void guardar(e)}>
+      <h2>Registrar traslado</h2>
+      <p className="note">Anotá a dónde se lleva. La ubicación actual ({ubicacion(bien) || "sin ubicación"}) queda en el historial.</p>
+      <div className="grid2">
+        <div className="field"><label htmlFor="tr-edificio">Edificio</label><input type="text" list="dl-edif" {...campo("edificio")} /></div>
+        <div className="field"><label htmlFor="tr-piso">Piso</label><input type="text" list="dl-piso" {...campo("piso")} /></div>
+      </div>
+      <div className="grid2">
+        <div className="field"><label htmlFor="tr-despacho">Despacho / sala *</label><input type="text" autoFocus {...campo("despacho")} /></div>
+        <div className="field"><label htmlFor="tr-responsable">A cargo de</label><input type="text" {...campo("responsable")} /></div>
+      </div>
+      <div className="field">
+        <label htmlFor="tr-nota">Motivo o nota</label>
+        <input type="text" placeholder="Ej. Cambio de despacho, limpieza, depósito" {...campo("nota")} />
+      </div>
+      {error && <p className="err-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button className="btn primary" type="submit" disabled={guardando}>{guardando ? "Guardando…" : "Guardar traslado"}</button>
+        <button className="btn" type="button" onClick={onCancelar}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
