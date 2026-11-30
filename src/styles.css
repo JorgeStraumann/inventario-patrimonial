@@ -332,3 +332,17 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
   .ubicacion > :nth-child(5) { grid-column: 2; grid-row: 3; }
   .ubicacion > :nth-child(6) { grid-column: 3; grid-row: 3; }
 }
+
+/* Lista desplegable propia para ubicaciones (el <datalist> no se despliega en muchos Android) */
+.combo { position: relative; display: grid; gap: 4px; min-width: 0; }
+.combo-campo { position: relative; }
+.combo-campo input { padding-right: 36px; }
+.combo-borrar { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border: 0; background: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; border-radius: 50%; }
+.combo-lista { position: absolute; top: calc(100% - 2px); left: 0; right: 0; z-index: 20; margin: 0; padding: 4px 0; list-style: none; max-height: 280px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 0 0 8px 8px; box-shadow: var(--shadow); -webkit-overflow-scrolling: touch; }
+.combo-lista li { padding: 10px 12px; cursor: pointer; display: grid; gap: 1px; border-bottom: 1px solid var(--line); }
+.combo-lista li:last-child { border-bottom: 0; }
+.combo-lista li.activo, .combo-lista li:hover { background: var(--accent-soft); }
+.combo-det { font-size: 0.78rem; color: var(--muted); }
+.combo-lista .combo-vacio { color: var(--muted); cursor: default; font-size: 0.86rem; }
+.combo-lista .combo-vacio:hover { background: none; }

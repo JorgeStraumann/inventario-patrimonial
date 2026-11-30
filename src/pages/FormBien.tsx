@@ -448,7 +448,7 @@ export function FormBien() {
         <div className="grid2">
           <div className="field">
             <label htmlFor="f-ubicacion">Ubicación *</label>
-            <SelectorUbicacion id="f-ubicacion" valor={v.ubicacion} onCambio={(x) => set("ubicacion", x)} />
+            <SelectorUbicacion id="f-ubicacion" valor={v.ubicacion} onCambio={(x) => set("ubicacion", x)} permitirNueva />
           </div>
           <div className="field">
             <label htmlFor="f-responsable">A cargo de</label>

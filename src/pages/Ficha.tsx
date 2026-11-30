@@ -238,7 +238,7 @@ function FormTraslado({ bien, onCancelar, onListo }: { bien: BienFila; onCancela
       <p className="note">La ubicación actual ({textoUbicacion(bien.ubicacion) || "sin ubicación"}) queda en el historial.</p>
       <div className="field">
         <label htmlFor="tr-ubicacion">Nueva ubicación *</label>
-        <SelectorUbicacion id="tr-ubicacion" valor={ubicacion} onCambio={setUbicacion} autoFocus />
+        <SelectorUbicacion id="tr-ubicacion" valor={ubicacion} onCambio={setUbicacion} permitirNueva />
       </div>
       <div className="grid2">
         <div className="field">

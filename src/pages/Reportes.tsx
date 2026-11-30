@@ -43,8 +43,11 @@ function TituloImpresion({ titulo, detalle }: { titulo: string; detalle?: string
 
 // ---------- resumen agrupado ----------
 
+const SIN_UBICAR = "Sin ubicar (nube o sin lugar)";
+
 function Resumen() {
-  const { organismos, categorias } = useSesion();
+  const { organismos, categorias, ubicaciones } = useSesion();
+  const [ubicTexto, setUbicTexto] = useState("");
   const navegar = useNavigate();
   const [dim, setDim] = useState<Dimension>("ubicacion");
   const [f, setF] = useState<FiltrosReporte>({});
@@ -99,7 +102,7 @@ function Resumen() {
 
   return (
     <div className="panel">
-      <TituloImpresion titulo={titulo} detalle={descripcionFiltros(f, organismos, categorias)} />
+      <TituloImpresion titulo={titulo} detalle={descripcionFiltros(f, organismos, categorias, (id) => ubicaciones.find((u) => u.id === id)?.nombre ?? "")} />
       <div className="list-head no-print">
         <h2>Resumen</h2>
         <div className="actions">
@@ -137,10 +140,20 @@ function Resumen() {
           <option value="">Cualquier situación</option>
           {SITUACIONES.map((x) => <option key={x} value={x}>{x.charAt(0) + x.slice(1).toLowerCase()}</option>)}
         </select>
-        <label className="check">
-          <input type="checkbox" checked={f.ubicacion === "pendientes"} onChange={(e) => set("ubicacion", e.target.checked ? "pendientes" : "")} />
-          Solo sin ubicar
-        </label>
+        <div className="field q">
+          <span className="hint">Ubicación (opcional)</span>
+          <SelectorUbicacion id="res-ubic" valor={ubicTexto} edificio={f.edificio} extras={[SIN_UBICAR]} placeholder="Todas las ubicaciones"
+            onCambio={(x) => {
+              setUbicTexto(x);
+              const t = x.trim().toLowerCase();
+              if (!t) set("ubicacion", "");
+              else if (x === SIN_UBICAR) set("ubicacion", "pendientes");
+              else {
+                const u = ubicaciones.find((y) => y.nombre.toLowerCase() === t);
+                if (u) set("ubicacion", u.id);
+              }
+            }} />
+        </div>
         <label className="field"><span className="hint">Registrados desde</span>
           <input type="date" value={f.desde ?? ""} onChange={(e) => set("desde", e.target.value)} /></label>
         <label className="field"><span className="hint">hasta</span>
@@ -173,7 +186,8 @@ function Resumen() {
   );
 }
 
-function descripcionFiltros(f: FiltrosReporte, organismos: { codigo: string; nombre: string }[], categorias: { id: string; nombre: string }[]): string {
+function descripcionFiltros(f: FiltrosReporte, organismos: { codigo: string; nombre: string }[], categorias: { id: string; nombre: string }[],
+  ubicacionNombre: (id: string) => string = () => ""): string {
   const partes: string[] = [];
   if (f.edificio) partes.push(`Edificio: ${f.edificio === SIN_EDIFICIO ? "sin asignar" : f.edificio}`);
   if (f.unidad) partes.push(`Unidad: ${nombreUnidad(f.unidad)}`);
@@ -182,6 +196,7 @@ function descripcionFiltros(f: FiltrosReporte, organismos: { codigo: string; nom
   if (f.estado) partes.push(`Estado: ${ESTADOS[f.estado as Estado] ?? f.estado}`);
   if (f.situacion) partes.push(`Situación: ${f.situacion}`);
   if (f.ubicacion === "pendientes") partes.push("Solo sin ubicar");
+  else if (f.ubicacion) partes.push(`Ubicación: ${ubicacionNombre(f.ubicacion)}`);
   if (f.desde || f.hasta) partes.push(`Registrados ${f.desde ? `desde ${fmtFecha(f.desde + "T12:00")}` : ""} ${f.hasta ? `hasta ${fmtFecha(f.hasta + "T12:00")}` : ""}`.trim());
   return partes.join(" · ") || "Todos los bienes";
 }

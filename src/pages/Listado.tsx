@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
-import { Cargando, enEdificio, ListaBienes, SelectorEdificio, useAviso } from "../components/ui";
+import { Cargando, ListaBienes, SelectorEdificio, SelectorUbicacion, useAviso } from "../components/ui";
 import { listarBienes, todosLosBienes, type FiltrosListado } from "../lib/datos";
 import { armarCsv } from "../lib/csv";
 import { mostrarAtributo, parsearAtributos } from "../lib/campos";
@@ -141,13 +141,9 @@ export function Listado() {
         <div className="filters">
           <input className="q" type="search" value={texto} onChange={(e) => setTexto(e.target.value)}
             placeholder="Número, descripción, marca, serie, responsable…" aria-label="Buscar en el listado" />
-          <input type="search" list="dl-ubic-filtro" value={ubicTexto} onChange={(e) => cambiarUbicacion(e.target.value)}
-            placeholder="Todas las ubicaciones" aria-label="Ubicación" />
           <SelectorEdificio valor={filtros.edificio ?? ""} onCambio={(e) => cambiar("edificio", e)} />
-          <datalist id="dl-ubic-filtro">
-            <option value={SIN_UBICAR} />
-            {ubicaciones.filter((u) => enEdificio(u, filtros.edificio)).map((u) => <option key={u.id} value={u.nombre} />)}
-          </datalist>
+          <SelectorUbicacion id="f-ubic-filtro" valor={ubicTexto} onCambio={cambiarUbicacion} edificio={filtros.edificio}
+            extras={[SIN_UBICAR]} placeholder="Todas las ubicaciones" />
           <select value={filtros.organismo} onChange={(e) => cambiar("organismo", e.target.value)} aria-label="Organismo">
             <option value="">Todos los organismos</option>
             {organismos.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre_corto} ({o.prefijo})</option>)}

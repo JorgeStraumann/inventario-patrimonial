@@ -65,10 +65,10 @@ export function Remitos() {
           <label className="field"><span className="hint">N° de incidente</span><input type="search" value={f.incidente} onChange={(e) => set("incidente", e.target.value)} /></label>
           <label className="field"><span className="hint">Observaciones</span><input type="search" value={f.observaciones} onChange={(e) => set("observaciones", e.target.value)} /></label>
           <div className="field"><span className="hint">Destino</span>
-            <input type="search" list="dl-ubicaciones" value={ubicTexto} placeholder="Todos" onChange={(e) => {
-              setUbicTexto(e.target.value);
-              const u = ubicaciones.find((x) => x.nombre.toLowerCase() === e.target.value.trim().toLowerCase());
-              set("ubicacion", e.target.value.trim() ? (u?.id ?? "x") : "");
+            <SelectorUbicacion id="rm-filtro-destino" valor={ubicTexto} placeholder="Todos" onCambio={(x) => {
+              setUbicTexto(x);
+              const u = ubicaciones.find((y) => y.nombre.toLowerCase() === x.trim().toLowerCase());
+              set("ubicacion", x.trim() ? (u?.id ?? "x") : "");
             }} />
           </div>
         </div>
@@ -198,7 +198,7 @@ export function NuevoRemito() {
           <div className="field">
             <label htmlFor="rm-destino">Ubicación de destino *</label>
             <SelectorEdificio valor={edifDestino} onCambio={setEdifDestino} todos="Cualquier edificio" />
-            <SelectorUbicacion id="rm-destino" valor={destino} onCambio={setDestino} edificio={edifDestino} />
+            <SelectorUbicacion id="rm-destino" valor={destino} onCambio={setDestino} edificio={edifDestino} permitirNueva />
           </div>
           <div className="field">
             <label htmlFor="rm-fecha">Fecha</label>

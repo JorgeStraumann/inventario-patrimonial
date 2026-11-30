@@ -207,38 +207,102 @@ export function ListasSugeridas() {
   );
 }
 
+/** Quita tildes y pasa a minúsculas para buscar ("Taquigrafía" = "taquigrafia"). */
+export function normalizarBusqueda(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+const MAX_OPCIONES = 200;
+
 /**
- * Campo de ubicación con la lista de lugares como sugerencias. Si se escribe un nombre que no
- * existe, avisa que se va a crear (lo crea quien guarda, con `resolverUbicacion`).
+ * Campo de ubicación con lista desplegable propia (no usa <datalist>, que en muchos Android —como los
+ * Bluebird— no se despliega). Al tocarlo muestra las ubicaciones (solo las del edificio, si se indica);
+ * al escribir se filtran sin importar mayúsculas ni tildes; se elige tocando o con flechas + Enter.
  */
-export function SelectorUbicacion({ id, valor, onCambio, autoFocus, edificio }: {
+export function SelectorUbicacion({ id, valor, onCambio, autoFocus, edificio, extras = [], permitirNueva = false, placeholder }: {
   id: string;
   valor: string;
   onCambio: (nombre: string) => void;
   autoFocus?: boolean;
-  /** Si se indica, solo sugiere las ubicaciones de ese edificio. */
+  /** Si se indica, solo muestra las ubicaciones de ese edificio. */
   edificio?: string;
+  /** Opciones especiales que van primero (por ejemplo "Sin ubicar"). */
+  extras?: string[];
+  /** Si se puede escribir una ubicación que no existe (se crea al guardar). */
+  permitirNueva?: boolean;
+  placeholder?: string;
 }) {
   const { ubicaciones } = useSesion();
-  const t = valor.trim().toLowerCase();
-  const encontrada = t ? ubicaciones.find((u) => u.nombre.toLowerCase() === t) : undefined;
-  const lista = edificio ? `${id}-dl` : "dl-ubicaciones";
+  const [abierto, setAbierto] = useState(false);
+  const [activo, setActivo] = useState(0);
+  const lista = useRef<HTMLUListElement>(null);
+  const t = normalizarBusqueda(valor);
+  const encontrada = t ? ubicaciones.find((u) => normalizarBusqueda(u.nombre) === t) : undefined;
+
+  const opciones = useMemo(() => {
+    const base = ubicaciones.filter((u) => u.activa && enEdificio(u, edificio));
+    // Si el texto ya es una ubicación elegida, al volver a abrir se muestran todas.
+    const filtrar = t && !base.some((u) => normalizarBusqueda(u.nombre) === t);
+    const coincide = filtrar ? base.filter((u) => normalizarBusqueda(u.nombre).includes(t)) : base;
+    const ex = extras.filter((x) => !filtrar || normalizarBusqueda(x).includes(t));
+    return [...ex.map((nombre) => ({ clave: `x:${nombre}`, nombre, detalle: "" })),
+      ...coincide.slice(0, MAX_OPCIONES).map((u) => ({ clave: u.id, nombre: u.nombre, detalle: [u.piso, u.edificio].filter(Boolean).join(" · ") }))];
+  }, [ubicaciones, edificio, t, extras]);
+
+  useEffect(() => setActivo(0), [t, edificio]);
+  useEffect(() => {
+    lista.current?.querySelector<HTMLElement>(`[data-i="${activo}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [activo]);
+
+  function elegir(nombre: string) {
+    onCambio(nombre);
+    setAbierto(false);
+  }
+
   return (
-    <>
-      <input id={id} type="text" list={lista} value={valor} autoFocus={autoFocus} autoComplete="off"
-        placeholder={edificio ? "Escribí para buscar en ese edificio…" : "Escribí para buscar: despacho, sala, depósito…"}
-        onChange={(e) => onCambio(e.target.value)} />
-      {edificio && (
-        <datalist id={lista}>
-          {ubicaciones.filter((u) => u.activa && enEdificio(u, edificio)).map((u) => <option key={u.id} value={u.nombre} />)}
-        </datalist>
+    <div className="combo">
+      <div className="combo-campo">
+        <input id={id} type="text" value={valor} autoFocus={autoFocus} autoComplete="off" role="combobox"
+          aria-expanded={abierto} aria-controls={`${id}-lista`} aria-autocomplete="list"
+          placeholder={placeholder ?? (edificio ? "Tocá para ver las de ese edificio o escribí…" : "Tocá para elegir o escribí: despacho, sala…")}
+          onFocus={() => setAbierto(true)}
+          onClick={() => setAbierto(true)}
+          onBlur={() => window.setTimeout(() => setAbierto(false), 150)}
+          onChange={(e) => { onCambio(e.target.value); setAbierto(true); }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); setAbierto(true); setActivo((a) => Math.min(a + 1, opciones.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setActivo((a) => Math.max(a - 1, 0)); }
+            else if (e.key === "Enter" && abierto && opciones[activo]) { e.preventDefault(); elegir(opciones[activo].nombre); }
+            else if (e.key === "Escape") setAbierto(false);
+          }} />
+        {valor && (
+          <button type="button" className="combo-borrar" aria-label="Borrar" tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => { onCambio(""); setAbierto(true); }}>×</button>
+        )}
+      </div>
+      {abierto && (
+        <ul className="combo-lista" id={`${id}-lista`} role="listbox" ref={lista}>
+          {opciones.length === 0 ? (
+            <li className="combo-vacio">{permitirNueva && valor.trim() ? `No existe: al guardar se crea «${valor.trim()}».` : "No hay ubicaciones que coincidan."}</li>
+          ) : opciones.map((o, i) => (
+            <li key={o.clave} data-i={i} role="option" aria-selected={i === activo} className={i === activo ? "activo" : undefined}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => elegir(o.nombre)}>
+              <span>{o.nombre}</span>{o.detalle && <span className="combo-det">{o.detalle}</span>}
+            </li>
+          ))}
+          {opciones.length >= MAX_OPCIONES && <li className="combo-vacio">Escribí para ver más…</li>}
+        </ul>
+      )}
+      {!abierto && t && !encontrada && !extras.some((x) => normalizarBusqueda(x) === t) && (
+        <span className={permitirNueva ? "hint aviso" : "hint aviso"}>
+          {permitirNueva ? `No existe en la lista: al guardar se crea «${valor.trim()}».` : "Elegí una ubicación de la lista."}
+        </span>
       )}
       {encontrada && edificio && !enEdificio(encontrada, edificio) && <span className="hint aviso">Esta ubicación es de otro edificio.</span>}
-      {t && !encontrada && <span className="hint aviso">No existe en la lista: al guardar se crea «{valor.trim()}».</span>}
-      {encontrada && (encontrada.piso || encontrada.edificio) && (
+      {!abierto && encontrada && (encontrada.piso || encontrada.edificio) && (
         <span className="hint">{[encontrada.piso, encontrada.edificio].filter(Boolean).join(" · ")}</span>
       )}
       {encontrada?.virtual && <span className="hint aviso">Ubicación virtual: el bien queda como "sin ubicar".</span>}
-    </>
+    </div>
   );
 }
