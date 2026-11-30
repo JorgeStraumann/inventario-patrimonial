@@ -55,6 +55,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261202000001_remitos.sql` | Remitos: traslado de varios bienes juntos con número correlativo, incidente y observaciones |
 | `20261203000001_inventario_como_easy.sql` | Inventarios numerados; al cerrar, amarillos pasan a la oficina y rojos a NUBE INVENTARIOS |
 | `20261204000001_filtro_edificio.sql` | Filtro por edificio (Palacio, Anexo...) en el reporte agrupado |
+| `20261205000001_marcado_manual.sql` | Inventario: marcar un bien como encontrado a mano (queda registrado) |
 
 ### 2. Publicación (Netlify)
 

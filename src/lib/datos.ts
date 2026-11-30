@@ -397,3 +397,27 @@ export async function actualizarCaracteristicas(id: string, c: Caracteristicas):
   }).eq("id", id);
   if (error) throw error;
 }
+
+/** Datos que se pueden corregir desde el inventario sin salir de la pantalla. */
+export interface DatosRapidos extends Caracteristicas {
+  descripcion: string;
+  marca: string;
+  modelo: string;
+  serie: string;
+  detalle_ubicacion: string;
+}
+
+export async function actualizarDatosRapidos(id: string, d: DatosRapidos): Promise<void> {
+  const { error } = await supabase.from("bienes").update({
+    descripcion: d.descripcion.trim(),
+    marca: d.marca.trim(),
+    modelo: d.modelo.trim(),
+    serie: d.serie.trim(),
+    detalle_ubicacion: d.detalle_ubicacion.trim().toUpperCase(),
+    observaciones: d.observaciones.trim(),
+    expediente: d.expediente.trim(),
+    unidad_ejecutora: d.unidad_ejecutora,
+    estado: d.estado,
+  }).eq("id", id);
+  if (error) throw error;
+}

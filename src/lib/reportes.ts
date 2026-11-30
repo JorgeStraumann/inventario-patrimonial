@@ -93,6 +93,8 @@ export interface ItemControl {
   resultado: ResultadoControl;
   escaneado_en: string;
   accion: "" | "trasladado" | "enviado_a_nube";
+  /** Marcado "encontrado" a mano (sin escanear), por ejemplo si estaba en altura. */
+  manual: boolean;
 }
 
 export async function listarControles(limite = 200): Promise<Control[]> {
@@ -106,7 +108,7 @@ export async function obtenerControl(id: string): Promise<{ control: Control; it
   const { data, error } = await supabase.from("controles").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const its = await supabase.from("control_items").select("id, numero, bien_id, resultado, escaneado_en, accion").eq("control_id", id)
+  const its = await supabase.from("control_items").select("id, numero, bien_id, resultado, escaneado_en, accion, manual").eq("control_id", id)
     .order("escaneado_en", { ascending: false }).limit(5000).overrideTypes<ItemControl[], { merge: false }>();
   if (its.error) throw its.error;
   return { control: data as unknown as Control, items: its.data };
@@ -118,10 +120,10 @@ export async function iniciarControl(ubicacionId: string): Promise<string> {
   return data as unknown as string;
 }
 
-export async function registrarItem(controlId: string, numero: string, bienId: string | null, resultado: ResultadoControl): Promise<ItemControl> {
+export async function registrarItem(controlId: string, numero: string, bienId: string | null, resultado: ResultadoControl, manual = false): Promise<ItemControl> {
   const { data, error } = await supabase.from("control_items")
-    .upsert({ control_id: controlId, numero, bien_id: bienId, resultado }, { onConflict: "control_id,numero" })
-    .select("id, numero, bien_id, resultado, escaneado_en, accion").single();
+    .upsert({ control_id: controlId, numero, bien_id: bienId, resultado, manual }, { onConflict: "control_id,numero" })
+    .select("id, numero, bien_id, resultado, escaneado_en, accion, manual").single();
   if (error) throw error;
   return data as unknown as ItemControl;
 }

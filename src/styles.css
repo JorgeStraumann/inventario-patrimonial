@@ -346,3 +346,19 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .combo-det { font-size: 0.78rem; color: var(--muted); }
 .combo-lista .combo-vacio { color: var(--muted); cursor: default; font-size: 0.86rem; }
 .combo-lista .combo-vacio:hover { background: none; }
+
+/* Ventanas (confirmación de cierre y ficha rápida del inventario) */
+.modal-fondo { position: fixed; inset: 0; z-index: 45; background: rgba(5, 8, 8, 0.55); display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.modal { background: var(--surface); color: var(--ink); border-radius: 14px; padding: 20px; width: min(520px, 100%); max-height: 100%; overflow-y: auto; display: grid; gap: 12px; box-shadow: var(--shadow); }
+.modal h2 { font-size: 1.25rem; }
+.modal-botones { display: flex; justify-content: space-between; gap: 16px; margin-top: 8px; }
+.modal-botones .btn { flex: 1; min-height: 52px; }
+.resumen-cierre { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-weight: 600; }
+@media (max-width: 620px) { .modal-fondo { place-items: end center; padding-bottom: 0; } .modal.hoja { border-radius: 14px 14px 0 0; max-height: 92vh; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); } }
+.hoja-foto { width: 100%; max-height: 240px; object-fit: cover; border-radius: 10px; }
+.nophoto.chica { aspect-ratio: auto; padding: 18px; }
+.im.clic { cursor: pointer; }
+.im.clic:hover { filter: brightness(0.97); }
+.im-chip { display: inline-block; font-size: 0.8rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; border-left-width: 0; }
+.toast { bottom: auto; top: calc(12px + env(safe-area-inset-top, 0px)); z-index: 70; }

@@ -299,6 +299,8 @@ begin
   insert into public.control_items (control_id, numero, bien_id, resultado)
   select v_control, numero, id, 'sobrante' from public.bienes where numero = 'A00000090009';
   insert into public.control_items (control_id, numero, resultado) values (v_control, 'A00000099999', 'no_registrado');
+  update public.control_items set manual = true where control_id = v_control and numero = 'A00000090003';
+  assert (select manual from public.control_items where control_id = v_control and numero = 'A00000090003'), 'marcado a mano';
 
   r := public.cerrar_control(v_control);
   assert (r ->> 'encontrados')::int = 2 and (r ->> 'faltantes')::int = 1 and (r ->> 'sobrantes')::int = 1

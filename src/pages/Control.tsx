@@ -3,15 +3,16 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR, useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
-import { BotonConfirmar, Cargando, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso } from "../components/ui";
-import { buscarBienes, FILTROS_VACIOS, nombresDe, todosLosBienes, trasladarBien } from "../lib/datos";
+import { BotonConfirmar, Cargando, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso, useUrlsFotos } from "../components/ui";
+import { actualizarDatosRapidos, buscarBienes, FILTROS_VACIOS, nombresDe, obtenerBien, subirFoto, todosLosBienes, trasladarBien,
+  type DatosRapidos } from "../lib/datos";
 import { borrarControl, cerrarControl, iniciarControl, listarControles, obtenerControl, quitarItem, registrarItem,
   type Control as TControl, type ItemControl, type OpcionesCierre } from "../lib/reportes";
 import { avance, clasificarEscaneo, TEXTO_RESULTADO } from "../lib/control";
 import { canonNumero, claveDe, clavesCandidatas, extraerNumero } from "../lib/numero";
 import { descargarCsv, fmtFechaHora, pitido } from "../lib/descarga";
 import { mensajeError } from "../lib/supabase";
-import type { BienFila } from "../lib/tipos";
+import { ESTADOS, SITUACIONES, textoUbicacion, UNIDADES, type BienFila, type Estado } from "../lib/tipos";
 
 // ---------- lista de controles + iniciar uno nuevo ----------
 
@@ -122,6 +123,7 @@ interface FilaImagen {
   numero: string;
   color: Color;
   item?: ItemControl;
+  bienId?: string;
   descripcion: string;
   detalle: string;
 }
@@ -141,6 +143,8 @@ export function ControlDetalle() {
   const [camara, setCamara] = useState(false);
   const [opciones, setOpciones] = useState<OpcionesCierre>({ trasladarSobrantes: true, faltantesANube: true, marcarSituacion: true });
   const [filtroColor, setFiltroColor] = useState<Color | "todos">("todos");
+  const [detalle, setDetalle] = useState<FilaImagen | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
   const [cerrando, setCerrando] = useState(false);
   const [usuario, setUsuario] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -236,6 +240,23 @@ export function ControlDetalle() {
     }
   }
 
+  async function marcarVerde(numero: string, bienId: string) {
+    if (!control) return;
+    try {
+      const item = await registrarItem(control.id, numero, bienId, "encontrado", true);
+      setItems((prev) => [item, ...prev.filter((x) => x.numero !== numero)]);
+      pitido("ok");
+      avisar(`${numero} marcado como encontrado`);
+    } catch (e) {
+      avisar(mensajeError(e));
+    }
+  }
+
+  function bienActualizado(b: BienFila) {
+    setEsperados((prev) => prev.map((x) => (x.id === b.id ? b : x)));
+    setBienesEscaneados((prev) => (prev.has(b.id) ? new Map(prev).set(b.id, b) : prev));
+  }
+
   async function quitar(item: ItemControl) {
     try {
       await quitarItem(item.id);
@@ -299,7 +320,7 @@ export function ControlDetalle() {
   const filas: FilaImagen[] = control.estado === "abierto"
     ? [
       ...items.filter((i) => i.resultado === "sobrante").map((i): FilaImagen => ({
-        clave: `i${i.id}`, numero: i.numero, color: "amarillo", item: i, descripcion: descripcionDe(i.bien_id),
+        clave: `i${i.id}`, numero: i.numero, color: "amarillo", item: i, bienId: i.bien_id ?? undefined, descripcion: descripcionDe(i.bien_id),
         detalle: `registrado en ${bienesEscaneados.get(i.bien_id ?? "")?.ubicacion?.nombre ?? "otra ubicación"}`,
       })),
       ...items.filter((i) => i.resultado === "no_registrado").map((i): FilaImagen => ({
@@ -307,13 +328,16 @@ export function ControlDetalle() {
       })),
       ...esperados.map((b): FilaImagen => {
         const it = items.find((i) => i.bien_id === b.id && i.resultado === "encontrado");
-        return { clave: `b${b.id}`, numero: b.numero, color: it ? "verde" : "gris", item: it, descripcion: descripcionDe(b.id), detalle: it ? "" : "sin leer" };
+        return { clave: `b${b.id}`, numero: b.numero, color: it ? "verde" : "gris", item: it, bienId: b.id, descripcion: descripcionDe(b.id),
+          detalle: it ? (it.manual ? "marcado a mano" : "") : "sin leer" };
       }),
     ]
     : items.map((i): FilaImagen => ({
       clave: `i${i.id}`, numero: i.numero, color: colorDe(i), item: i,
       descripcion: i.resultado === "no_registrado" ? "No está registrado en el inventario" : descripcionDe(i.bien_id),
-      detalle: i.accion === "trasladado" ? `pasado a ${control.ubicacion_nombre}` : i.accion === "enviado_a_nube" ? "enviado a la nube de inventarios" : "",
+      bienId: i.bien_id ?? undefined,
+      detalle: i.accion === "trasladado" ? `pasado a ${control.ubicacion_nombre}` : i.accion === "enviado_a_nube" ? "enviado a la nube de inventarios"
+        : i.manual ? "marcado a mano" : "",
     }));
   const orden: Record<Color, number> = { rojo: 0, amarillo: 1, gris: 2, verde: 3 };
   filas.sort((a, b) => orden[a.color] - orden[b.color] || a.numero.localeCompare(b.numero));
@@ -381,6 +405,7 @@ export function ControlDetalle() {
             ))}
           </div>
         </div>
+        <p className="note no-print">Tocá un bien para ver sus datos, corregirlos, sacarle una foto o marcarlo en verde a mano.</p>
         <p className="note no-print">
           <b className="t-verde">Verde</b>: leído y es de acá. <b className="t-amarillo">Amarillo</b>: está acá pero es de otro lugar (al cerrar pasa a esta oficina).{" "}
           {control.estado === "abierto" ? <><b className="t-gris">Sin leer</b>: falta leer (al cerrar queda <b className="t-rojo">rojo</b> y va a la nube).</>
@@ -389,11 +414,13 @@ export function ControlDetalle() {
         {filasVisibles.length === 0 ? <p className="note">Nada para mostrar.</p> : (
           <ul className="imagen">
             {filasVisibles.slice(0, 1000).map((f) => (
-              <li key={f.clave} className={`im im-${f.color}`}>
-                <Link to={`/bien/${f.numero}`}><Etiqueta numero={f.numero} /></Link>
+              <li key={f.clave} className={`im im-${f.color} clic`} role="button" tabIndex={0}
+                onClick={() => setDetalle(f)} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setDetalle(f); }}>
+                <Etiqueta numero={f.numero} />
                 <span className="im-desc">{f.descripcion}</span>
                 {f.detalle && <span className="muted im-det">{f.detalle}</span>}
-                <span className="im-acciones">
+                <span className="im-acciones" onClick={(e) => e.stopPropagation()}>
+                  {abierto && f.color === "gris" && f.bienId && <button type="button" className="btn" onClick={() => f.bienId && void marcarVerde(f.numero, f.bienId)}>Marcar verde</button>}
                   {abierto && f.item?.resultado === "sobrante" && <button type="button" className="btn" onClick={() => f.item && void trasladarAca(f.item)}>Pasar acá ahora</button>}
                   {abierto && f.item?.resultado === "no_registrado" && puedeEditar && <Link className="btn" to={`/nuevo?numero=${encodeURIComponent(f.numero)}`}>Registrar</Link>}
                   {abierto && f.item && <button type="button" className="link" onClick={() => f.item && void quitar(f.item)}>Quitar</button>}
@@ -424,7 +451,7 @@ export function ControlDetalle() {
           </>
         )}
         <div className="actions">
-          {abierto && <BotonConfirmar confirmar="Tocá de nuevo para cerrar" onConfirm={() => void cerrar()} disabled={cerrando} principal>Cerrar inventario</BotonConfirmar>}
+          {abierto && <button type="button" className="btn primary" onClick={() => setConfirmando(true)} disabled={cerrando}>Cerrar inventario…</button>}
           <button type="button" className="btn" onClick={exportar}>Exportar (CSV)</button>
           <button type="button" className="btn" onClick={() => window.print()}>Imprimir</button>
           {(esAdmin || (control.estado === "abierto" && control.usuario === perfil?.id)) && (
@@ -435,6 +462,209 @@ export function ControlDetalle() {
       </div>
 
       {camara && <Escaner onCerrar={() => setCamara(false)} onLeer={(t) => { setCamara(false); void escanear(t); }} />}
+
+      {detalle && (
+        <FichaRapida fila={detalle} abierto={!!abierto} puedeEditar={puedeEditar} ubicacionControl={control.ubicacion_id}
+          onCerrar={() => setDetalle(null)}
+          onMarcarVerde={(numero, bienId) => { void marcarVerde(numero, bienId); setDetalle(null); }}
+          onDesmarcar={(item) => { void quitar(item); setDetalle(null); }}
+          onPasarAca={(item) => { void trasladarAca(item); setDetalle(null); }}
+          onActualizado={bienActualizado} />
+      )}
+
+      {confirmando && (
+        <div className="modal-fondo" role="dialog" aria-modal="true" aria-labelledby="conf-titulo">
+          <div className="modal">
+            <h2 id="conf-titulo">¿Cerrar el inventario N° {control.nro}?</h2>
+            <p><b>{control.ubicacion_nombre}</b></p>
+            <ul className="resumen-cierre">
+              <li className="t-verde">{nEncontrados} verdes (encontrados)</li>
+              <li className="t-amarillo">{cuenta.amarillo} amarillos{opciones.trasladarSobrantes ? ` → pasan a ${control.ubicacion_nombre}` : " (quedan donde están registrados)"}</li>
+              <li className="t-rojo">{cuenta.gris} sin leer → quedan en rojo{opciones.faltantesANube ? " y se envían a NUBE INVENTARIOS" : ""}{opciones.marcarSituacion ? ", marcados \"No se encontró en el lugar\"" : ""}</li>
+            </ul>
+            <p className="note">Después de cerrar ya no se puede seguir escaneando en este inventario.</p>
+            <div className="modal-botones">
+              <button type="button" className="btn" autoFocus onClick={() => setConfirmando(false)}>Cancelar</button>
+              <button type="button" className="btn primary" disabled={cerrando} onClick={() => { setConfirmando(false); void cerrar(); }}>Sí, cerrar inventario</button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
+  );
+}
+
+// ---------- ficha rápida de un bien dentro del inventario ----------
+
+function FichaRapida({ fila, abierto, puedeEditar, ubicacionControl, onCerrar, onMarcarVerde, onDesmarcar, onPasarAca, onActualizado }: {
+  fila: FilaImagen;
+  abierto: boolean;
+  puedeEditar: boolean;
+  ubicacionControl: string;
+  onCerrar: () => void;
+  onMarcarVerde: (numero: string, bienId: string) => void;
+  onDesmarcar: (item: ItemControl) => void;
+  onPasarAca: (item: ItemControl) => void;
+  onActualizado: (b: BienFila) => void;
+}) {
+  const { categorias } = useSesion();
+  const avisar = useAviso();
+  const [bien, setBien] = useState<BienFila | null | undefined>(undefined);
+  const [editando, setEditando] = useState(false);
+  const [d, setD] = useState<DatosRapidos | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [subiendo, setSubiendo] = useState(false);
+  const fotos = bien?.bien_fotos ?? [];
+  const urls = useUrlsFotos(fotos.map((f) => f.ruta));
+
+  const cargar = useCallback(async () => {
+    const b = fila.item?.resultado === "no_registrado" ? null : await obtenerBien(fila.numero);
+    setBien(b);
+    if (b) setD({ descripcion: b.descripcion, marca: b.marca, modelo: b.modelo, serie: b.serie, detalle_ubicacion: b.detalle_ubicacion,
+      observaciones: b.observaciones, expediente: b.expediente, unidad_ejecutora: b.unidad_ejecutora, estado: b.estado });
+    return b;
+  }, [fila]);
+
+  useEffect(() => {
+    cargar().catch((e: unknown) => { avisar(mensajeError(e)); setBien(null); });
+  }, [cargar, avisar]);
+
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [onCerrar]);
+
+  async function guardar() {
+    if (!bien || !d) return;
+    setGuardando(true);
+    try {
+      await actualizarDatosRapidos(bien.id, d);
+      const b = await cargar();
+      if (b) onActualizado(b);
+      setEditando(false);
+      avisar("Datos guardados");
+    } catch (e) {
+      avisar(mensajeError(e));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function agregarFoto(archivo: File | undefined) {
+    if (!bien || !archivo) return;
+    setSubiendo(true);
+    try {
+      await subirFoto(bien.id, archivo, fotos.length);
+      const b = await cargar();
+      if (b) onActualizado(b);
+      avisar("Foto agregada");
+    } catch (e) {
+      avisar(mensajeError(e));
+    } finally {
+      setSubiendo(false);
+    }
+  }
+
+  const set = <K extends keyof DatosRapidos>(k: K, v: DatosRapidos[K]) => setD((prev) => (prev ? { ...prev, [k]: v } : prev));
+  const primeraFoto = fotos[0] ? urls.get(fotos[0].ruta) : undefined;
+  const esDeAca = bien?.ubicacion_id === ubicacionControl;
+
+  return (
+    <div className="modal-fondo" role="dialog" aria-modal="true" aria-label={`Bien ${fila.numero}`} onClick={onCerrar}>
+      <div className="modal hoja" onClick={(e) => e.stopPropagation()}>
+        <div className="list-head">
+          <Etiqueta numero={fila.numero} grande />
+          <button type="button" className="btn" onClick={onCerrar} aria-label="Cerrar">✕</button>
+        </div>
+        <div><span className={`im-chip im-${fila.color}`}>{fila.color === "verde" ? "Verde · encontrado" : fila.color === "amarillo" ? "Amarillo · de otro lugar"
+          : fila.color === "rojo" ? "Rojo · no apareció" : fila.item?.resultado === "no_registrado" ? "No registrado" : "Sin leer"}</span>
+          {fila.item?.manual && <span className="muted"> · marcado a mano</span>}</div>
+
+        {bien === undefined ? <Cargando /> : bien === null ? (
+          <>
+            <p>Este número no está registrado en el inventario.</p>
+            {puedeEditar && <Link className="btn primary" to={`/nuevo?numero=${encodeURIComponent(fila.numero)}`}>Registrarlo</Link>}
+          </>
+        ) : (
+          <>
+            {primeraFoto ? <img className="hoja-foto" src={primeraFoto} alt={`Foto del bien ${bien.numero}`} />
+              : <div className="nophoto chica">Sin foto</div>}
+
+            {abierto && (
+              <div className="actions">
+                {fila.color === "gris" && esDeAca && <button type="button" className="btn primary" onClick={() => onMarcarVerde(bien.numero, bien.id)}>Marcar verde (encontrado)</button>}
+                {fila.color === "amarillo" && fila.item && <button type="button" className="btn primary" onClick={() => fila.item && onPasarAca(fila.item)}>Pasar a esta oficina ahora</button>}
+                {(fila.color === "verde" || fila.color === "amarillo") && fila.item && <button type="button" className="btn" onClick={() => fila.item && onDesmarcar(fila.item)}>Desmarcar</button>}
+              </div>
+            )}
+
+            {!editando ? (
+              <dl className="kv">
+                <div className="kv-row"><dt>Categoría</dt><dd>{categorias.find((c) => c.id === bien.categoria_id)?.nombre}</dd></div>
+                {bien.descripcion && <div className="kv-row"><dt>Descripción</dt><dd>{bien.descripcion}</dd></div>}
+                {(bien.marca || bien.modelo) && <div className="kv-row"><dt>Marca / modelo</dt><dd>{[bien.marca, bien.modelo].filter(Boolean).join(" ")}</dd></div>}
+                {bien.serie && <div className="kv-row"><dt>Serie</dt><dd className="mono">{bien.serie}</dd></div>}
+                <div className="kv-row"><dt>Registrado en</dt><dd>{textoUbicacion(bien.ubicacion) || "Sin ubicación"}</dd></div>
+                {bien.detalle_ubicacion && <div className="kv-row"><dt>Situación</dt><dd>{bien.detalle_ubicacion}</dd></div>}
+                <div className="kv-row"><dt>Estado</dt><dd>{ESTADOS[bien.estado]}</dd></div>
+                {bien.unidad_ejecutora && <div className="kv-row"><dt>Unidad ejecutora</dt><dd>{UNIDADES[bien.unidad_ejecutora] ?? bien.unidad_ejecutora}</dd></div>}
+                {bien.expediente && <div className="kv-row"><dt>Sol. de gasto</dt><dd>{bien.expediente}</dd></div>}
+                {bien.observaciones && <div className="kv-row"><dt>Observaciones</dt><dd>{bien.observaciones}</dd></div>}
+              </dl>
+            ) : d && (
+              <div className="formulario" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
+                <div className="field"><label htmlFor="fr-desc">Descripción</label><input id="fr-desc" type="text" value={d.descripcion} onChange={(e) => set("descripcion", e.target.value)} /></div>
+                <div className="grid3">
+                  <div className="field"><label htmlFor="fr-marca">Marca</label><input id="fr-marca" type="text" value={d.marca} onChange={(e) => set("marca", e.target.value)} /></div>
+                  <div className="field"><label htmlFor="fr-modelo">Modelo</label><input id="fr-modelo" type="text" value={d.modelo} onChange={(e) => set("modelo", e.target.value)} /></div>
+                  <div className="field"><label htmlFor="fr-serie">Serie</label><input id="fr-serie" type="text" value={d.serie} onChange={(e) => set("serie", e.target.value)} /></div>
+                </div>
+                <div className="grid2">
+                  <div className="field"><label htmlFor="fr-estado">Estado</label>
+                    <select id="fr-estado" value={d.estado} onChange={(e) => set("estado", e.target.value as Estado)}>
+                      {Object.entries(ESTADOS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                    </select></div>
+                  <div className="field"><label htmlFor="fr-unidad">Unidad ejecutora</label>
+                    <select id="fr-unidad" value={d.unidad_ejecutora} onChange={(e) => set("unidad_ejecutora", e.target.value)}>
+                      <option value="">Sin definir</option>
+                      {Object.entries(UNIDADES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                    </select></div>
+                </div>
+                <div className="field"><label htmlFor="fr-sit">Situación</label>
+                  <select id="fr-sit" value={d.detalle_ubicacion} onChange={(e) => set("detalle_ubicacion", e.target.value)}>
+                    <option value="">Sin situación</option>
+                    {[...new Set([...SITUACIONES, d.detalle_ubicacion].filter(Boolean))].map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select></div>
+                <div className="grid2">
+                  <div className="field"><label htmlFor="fr-exp">Sol. de gasto</label><input id="fr-exp" type="text" value={d.expediente} onChange={(e) => set("expediente", e.target.value)} /></div>
+                  <div className="field"><label htmlFor="fr-obs">Observaciones</label><input id="fr-obs" type="text" value={d.observaciones} onChange={(e) => set("observaciones", e.target.value)} /></div>
+                </div>
+              </div>
+            )}
+
+            {puedeEditar && (
+              <div className="actions">
+                {editando ? (
+                  <>
+                    <button type="button" className="btn primary" disabled={guardando} onClick={() => void guardar()}>{guardando ? "Guardando…" : "Guardar cambios"}</button>
+                    <button type="button" className="btn" onClick={() => setEditando(false)}>Cancelar</button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="btn" onClick={() => setEditando(true)}>Editar datos</button>
+                    <label className="btn filebtn">{subiendo ? "Subiendo…" : "Sacar foto"}
+                      <input type="file" accept="image/*" capture="environment" disabled={subiendo}
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void agregarFoto(f); }} />
+                    </label>
+                    <Link className="btn" to={`/bien/${bien.numero}`}>Ficha completa</Link>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
