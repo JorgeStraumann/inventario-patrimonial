@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { BotonConfirmar, Cargando, ChipOrganismo, Etiqueta, PillEstado, SelectorUbicacion, useAviso, useUrlsFotos } from "../components/ui";
-import { borrarBien, cargarMovimientos, nombresDe, obtenerBien, trasladarBien } from "../lib/datos";
+import { borrarBien, cambiarNumero, cargarMovimientos, inventariosDelBien, nombresDe, obtenerBien, trasladarBien,
+  type InventarioDelBien } from "../lib/datos";
+import { canonNumero, esNumeroCompleto, extraerNumero } from "../lib/numero";
 import { mostrarAtributo, parsearAtributos } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
 import { nombreUnidad, textoUbicacion, type BienFila, type Movimiento } from "../lib/tipos";
 
 const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-UY", { dateStyle: "medium", timeStyle: "short" });
 const fmtDia = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-UY", { dateStyle: "medium" });
-const TIPO_MOV = { alta: "Alta en ", traslado: "Traslado a ", correccion: "Corrección: ", importacion: "Importado en " } as const;
+const TIPO_MOV = { alta: "Alta en ", traslado: "Traslado a ", correccion: "Corrección: ", importacion: "Importado en ", renumeracion: "Cambio de número · " } as const;
+const COLOR_INV = { encontrado: ["verde", "Encontrado"], sobrante: ["amarillo", "Estaba en otra oficina"], faltante: ["rojo", "No apareció"], no_registrado: ["gris", "No registrado"] } as const;
 
 export function Ficha() {
   const { numero = "" } = useParams();
@@ -24,14 +27,17 @@ export function Ficha() {
   const [fotoActiva, setFotoActiva] = useState(0);
   const [ampliada, setAmpliada] = useState<string | null>(null);
   const [traslado, setTraslado] = useState(false);
+  const [renumerar, setRenumerar] = useState(false);
+  const [inventarios, setInventarios] = useState<InventarioDelBien[]>([]);
 
   const cargar = useCallback(async () => {
     try {
       const b = await obtenerBien(numero);
       setBien(b);
       if (b) {
-        const m = await cargarMovimientos(b.id);
+        const [m, inv] = await Promise.all([cargarMovimientos(b.id), inventariosDelBien(b.id).catch(() => [])]);
         setMovs(m);
+        setInventarios(inv);
         setNombres(new Map(await nombresDe([...m.map((x) => x.usuario), b.actualizado_por])));
       }
     } catch (e) {
@@ -90,11 +96,12 @@ export function Ficha() {
     ["Expediente / sol. de gasto", bien.expediente],
     ["Observaciones", bien.observaciones],
     ["Código de ubicación (sistema anterior)", codigoAnterior !== bien.detalle_ubicacion ? codigoAnterior : ""],
+    ["Números anteriores", (bien.numeros_anteriores ?? []).join(", ")],
   ];
 
   return (
     <section className="view">
-      {via && <div className="banner">{via === "qr" ? "Encontrado por el código QR." : "Encontrado por número."}</div>}
+      {via && <div className="banner">{via === "qr" ? "Encontrado por el código QR." : via === "texto" ? "Encontrado por serie o descripción." : "Encontrado por número."}</div>}
 
       <div className="ficha-head">
         <div className="line">
@@ -136,6 +143,7 @@ export function Ficha() {
         <div className="actions">
           {puedeEditar && <button type="button" className="btn primary" onClick={() => setTraslado(true)}>Registrar traslado</button>}
           {puedeEditar && <Link className="btn" to={`/bien/${bien.numero}/editar`}>Editar ficha y fotos</Link>}
+          {puedeEditar && <button type="button" className="btn" onClick={() => setRenumerar(true)}>Cambiar número</button>}
           {esAdmin && (
             <BotonConfirmar confirmar="Tocá de nuevo para eliminar" onConfirm={() => {
               borrarBien(bien)
@@ -147,6 +155,14 @@ export function Ficha() {
             }}>Eliminar</BotonConfirmar>
           )}
         </div>
+      )}
+
+      {renumerar && (
+        <FormRenumerar bien={bien} onCancelar={() => setRenumerar(false)} onListo={(nuevo) => {
+          setRenumerar(false);
+          avisar(`Número cambiado a ${nuevo}`);
+          navegar(`/bien/${nuevo}`, { replace: true });
+        }} />
       )}
 
       {traslado && (
@@ -172,6 +188,29 @@ export function Ficha() {
           {bien.actualizado_por && nombres.get(bien.actualizado_por) ? ` por ${nombres.get(bien.actualizado_por)}` : ""}
         </p>
       </div>
+
+      {inventarios.length > 0 && (
+        <div className="panel">
+          <h2>Inventarios</h2>
+          <p className="note">
+            Visto por última vez: {(() => {
+              const visto = inventarios.find((i) => i.resultado === "encontrado" || i.resultado === "sobrante");
+              return visto ? `${fmtFecha(visto.escaneado_en)} en ${visto.control?.ubicacion_nombre ?? ""}` : "nunca en un inventario";
+            })()}
+          </p>
+          <ul className="imagen">
+            {inventarios.map((i, n) => (
+              <li key={n} className={`im im-${COLOR_INV[i.resultado][0]}`}>
+                {i.control ? <Link to={`/control/${i.control.id}`}>Inventario N° {i.control.nro}</Link> : <span>Inventario</span>}
+                <span className="im-desc">{i.control?.ubicacion_nombre}</span>
+                <span className="muted im-det">
+                  {COLOR_INV[i.resultado][1]}{i.manual ? " (a mano)" : ""} · {fmtFecha(i.control?.cerrado_en ?? i.escaneado_en)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {movs.length > 0 && (
         <div className="panel">
@@ -254,6 +293,55 @@ function FormTraslado({ bien, onCancelar, onListo }: { bien: BienFila; onCancela
       {error && <p className="err-text" role="alert">{error}</p>}
       <div className="actions">
         <button className="btn primary" type="submit" disabled={guardando}>{guardando ? "Guardando…" : "Guardar traslado"}</button>
+        <button className="btn" type="button" onClick={onCancelar}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+function FormRenumerar({ bien, onCancelar, onListo }: { bien: BienFila; onCancelar: () => void; onListo: (nuevo: string) => void }) {
+  const [nuevo, setNuevo] = useState("");
+  const [motivo, setMotivo] = useState("Etiqueta rota");
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const numero = canonNumero(extraerNumero(nuevo));
+
+  async function guardar(e: FormEvent) {
+    e.preventDefault();
+    if (!esNumeroCompleto(numero)) {
+      setError("Escaneá la etiqueta nueva o escribí el número completo con su letra (A, S, R o PA).");
+      return;
+    }
+    setGuardando(true);
+    try {
+      onListo(await cambiarNumero(bien.id, numero, motivo));
+    } catch (err) {
+      setError(mensajeError(err));
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <form className="panel" onSubmit={(e) => void guardar(e)}
+      onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
+      <h2>Cambiar número (etiqueta nueva)</h2>
+      <p className="note">Pegale la etiqueta nueva y escaneala con el gatillo (o escribí el número). Se conservan el historial y las fotos;
+        el número actual ({bien.numero}) queda guardado como anterior y se sigue encontrando al buscarlo.</p>
+      <div className="grid2">
+        <div className="field">
+          <label htmlFor="rn-nuevo">Número nuevo *</label>
+          <input id="rn-nuevo" type="text" className="mono" autoFocus value={nuevo} onChange={(e) => setNuevo(e.target.value)} placeholder="Escaneá la etiqueta nueva" />
+          {nuevo.trim() && <span className="hint">{esNumeroCompleto(numero) ? `Quedará como ${numero}` : "Falta la letra o el número está incompleto"}</span>}
+        </div>
+        <div className="field">
+          <label htmlFor="rn-motivo">Motivo</label>
+          <input id="rn-motivo" type="text" list="dl-motivos-num" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          <datalist id="dl-motivos-num"><option value="Etiqueta rota" /><option value="Número repetido" /><option value="Etiqueta ilegible" /><option value="Error de carga" /></datalist>
+        </div>
+      </div>
+      {error && <p className="err-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button className="btn primary" type="submit" disabled={guardando}>{guardando ? "Guardando…" : "Cambiar número"}</button>
         <button className="btn" type="button" onClick={onCancelar}>Cancelar</button>
       </div>
     </form>

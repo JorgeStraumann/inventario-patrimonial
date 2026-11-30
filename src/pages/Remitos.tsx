@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR, useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
 import { BotonConfirmar, Cargando, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso } from "../components/ui";
-import { buscarBienes, nombresDe } from "../lib/datos";
+import { bienesPorIds, buscarBienes, nombresDe } from "../lib/datos";
 import { emitirRemito, listarRemitos, obtenerRemito, type FiltrosRemitos, type ItemRemito, type Remito } from "../lib/remitos";
 import { clavesCandidatas } from "../lib/numero";
 import { descargarCsv, fmtFecha, fmtFechaHora, hoy, pitido } from "../lib/descarga";
@@ -122,6 +122,14 @@ export function NuevoRemito() {
   const [items, setItems] = useState<BienFila[]>([]);
   const itemsRef = useRef<BienFila[]>([]);
   itemsRef.current = items;
+  // Bienes elegidos en el Listado ("Trasladar con remito").
+  const precargados = (useLocation().state as { bienes?: string[] } | null)?.bienes;
+  useEffect(() => {
+    if (!precargados?.length) return;
+    bienesPorIds(precargados)
+      .then((bs) => { setItems(bs); setUltima({ tipo: "ok", texto: `${bs.length} bienes cargados desde el listado` }); })
+      .catch((e: unknown) => setUltima({ tipo: "error", texto: mensajeError(e) }));
+  }, [precargados]);
   const [manual, setManual] = useState("");
   const [camara, setCamara] = useState(false);
   const [ultima, setUltima] = useState<Lectura | null>(null);

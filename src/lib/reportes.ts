@@ -35,7 +35,7 @@ export async function reporteAgrupado(dimension: Dimension, filtros: FiltrosRepo
 
 export interface FilaMovimiento {
   fecha: string;
-  tipo: "alta" | "traslado" | "correccion" | "importacion";
+  tipo: "alta" | "traslado" | "correccion" | "importacion" | "renumeracion";
   numero: string;
   categoria: string;
   descripcion: string;
@@ -153,3 +153,22 @@ export async function borrarControl(id: string): Promise<void> {
 }
 
 export type { BienFila };
+
+// ---------- la Nube ----------
+
+export interface FilaNube {
+  numero: string;
+  categoria: string;
+  descripcion: string;
+  ubicacion: string;
+  desde: string | null;
+  origen: string;
+  nota: string;
+  situacion: string;
+}
+
+export async function reporteNube(): Promise<FilaNube[]> {
+  const { data, error } = await supabase.rpc("reporte_nube");
+  if (error) throw error;
+  return (data ?? []) as FilaNube[];
+}

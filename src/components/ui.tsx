@@ -71,7 +71,12 @@ export function FilaBien({ bien, urlFoto, categoria }: { bien: BienFila; urlFoto
 }
 
 /** Lista de bienes con su miniatura. */
-export function ListaBienes({ bienes }: { bienes: BienFila[] }) {
+export function ListaBienes({ bienes, elegidos, onAlternar }: {
+  bienes: BienFila[];
+  /** Si se pasan, cada fila tiene una casilla para seleccionarla. */
+  elegidos?: Set<string>;
+  onAlternar?: (id: string) => void;
+}) {
   const { categorias } = useSesion();
   const portadas = useMemo(() => bienes.map((b) => b.bien_fotos?.[0]?.ruta).filter((r): r is string => !!r), [bienes]);
   const urls = useUrlsFotos(portadas);
@@ -79,9 +84,17 @@ export function ListaBienes({ bienes }: { bienes: BienFila[] }) {
     <div className="rows">
       {bienes.map((b) => {
         const r = b.bien_fotos?.[0]?.ruta;
-        return (
+        const fila = (
           <FilaBien key={b.id} bien={b} urlFoto={r ? urls.get(r) : undefined}
             categoria={categorias.find((c) => c.id === b.categoria_id)?.nombre} />
+        );
+        if (!elegidos || !onAlternar) return fila;
+        return (
+          <div key={b.id} className={elegidos.has(b.id) ? "row-sel elegido" : "row-sel"}>
+            <label className="row-check"><input type="checkbox" checked={elegidos.has(b.id)} onChange={() => onAlternar(b.id)}
+              aria-label={`Seleccionar ${b.numero}`} /></label>
+            {fila}
+          </div>
         );
       })}
     </div>

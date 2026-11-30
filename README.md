@@ -16,6 +16,9 @@ App web instalable para identificar los bienes del Parlamento escaneando su etiq
   está acá pero es de otro lugar; rojo = era de acá y no apareció. Al cerrar, los amarillos pasan a la oficina y los
   rojos van a NUBE INVENTARIOS marcados "NO SE ENCONTRO EN EL LUGAR". Cada inventario queda numerado.
 - **Actualizar características**: escanear y cambiar rápido observaciones, sol. de gasto, unidad ejecutora o estado.
+- **Inventario sin señal**: las lecturas se guardan en el aparato y se suben solas cuando vuelve la conexión.
+- **Cambiar número** de un bien (etiqueta rota o repetida) conservando historial y fotos; el número viejo se sigue encontrando.
+- **Buscar por serie o descripción** desde Buscar, y **trasladar varios** seleccionándolos en el Listado.
 - Exportación a planilla CSV para Excel.
 
 Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · Netlify.
@@ -56,6 +59,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261203000001_inventario_como_easy.sql` | Inventarios numerados; al cerrar, amarillos pasan a la oficina y rojos a NUBE INVENTARIOS |
 | `20261204000001_filtro_edificio.sql` | Filtro por edificio (Palacio, Anexo...) en el reporte agrupado |
 | `20261205000001_marcado_manual.sql` | Inventario: marcar un bien como encontrado a mano (queda registrado) |
+| `20261206000001_renumerar_y_nube.sql` | Cambiar el número de un bien (re-etiquetado) y reporte de la Nube |
 
 ### 2. Publicación (Netlify)
 

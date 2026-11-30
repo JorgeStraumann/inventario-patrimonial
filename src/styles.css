@@ -373,3 +373,11 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .deslizar.deshabilitado { opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) { .deslizar-manija, .deslizar-relleno { transition: none; } }
 .modal-botones .btn { flex: 1; }
+
+/* Selección en el listado */
+.barra-seleccion { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); position: sticky; top: calc(env(safe-area-inset-top, 0px) + 96px); z-index: 4; }
+.barra-seleccion .btn { margin-left: auto; }
+.row-sel { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: stretch; gap: 4px; }
+.row-check { display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; }
+.row-check input { width: 22px; height: 22px; }
+.row-sel.elegido .row, .row-sel.elegido .row-check { border-color: var(--accent); background: var(--accent-soft); }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { Cargando, ListaBienes, SelectorEdificio, SelectorUbicacion, useAviso } from "../components/ui";
 import { listarBienes, todosLosBienes, type FiltrosListado } from "../lib/datos";
@@ -13,7 +13,11 @@ const SIN_UBICAR = "Sin ubicar (nube o sin lugar)";
 const POR_PAGINA = 50;
 
 export function Listado() {
-  const { organismos, categorias, ubicaciones } = useSesion();
+  const { organismos, categorias, ubicaciones, puedeEditar } = useSesion();
+  const navegar = useNavigate();
+  const [seleccionando, setSeleccionando] = useState(false);
+  const [elegidos, setElegidos] = useState<Set<string>>(new Set());
+  const [eligiendoTodos, setEligiendoTodos] = useState(false);
   const virtuales = ubicaciones.filter((u) => u.virtual).map((u) => u.id);
   const avisar = useAviso();
   const [params, setParams] = useSearchParams();
@@ -79,6 +83,24 @@ export function Listado() {
     };
   }, [claveFiltros]);
 
+  async function elegirTodos() {
+    setEligiendoTodos(true);
+    try {
+      const todos: BienFila[] = [];
+      for (let desde = 0; desde < 2000; desde += 1000) {
+        const r = await listarBienes(filtros, desde, 1000, virtuales);
+        todos.push(...r.filas);
+        if (r.filas.length < 1000) break;
+      }
+      setElegidos(new Set(todos.slice(0, 2000).map((b) => b.id)));
+      if (total > 2000) avisar("Se seleccionaron los primeros 2000 (máximo por remito).");
+    } catch (e) {
+      avisar(mensajeError(e));
+    } finally {
+      setEligiendoTodos(false);
+    }
+  }
+
   async function verMas() {
     if (!filas) return;
     setMasCargando(true);
@@ -134,10 +156,29 @@ export function Listado() {
       <div className="panel">
         <div className="list-head">
           <h2>{filas ? `${total} ${total === 1 ? "bien" : "bienes"}` : "Bienes"}</h2>
-          <button type="button" className="btn" onClick={() => void exportar()} disabled={exportando}>
-            {exportando ? "Preparando…" : "Exportar planilla (CSV)"}
-          </button>
+          <div className="actions">
+            {puedeEditar && (
+              <button type="button" className={seleccionando ? "btn primary" : "btn"} onClick={() => { setSeleccionando(!seleccionando); setElegidos(new Set()); }}>
+                {seleccionando ? "Terminar selección" : "Seleccionar para trasladar"}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => void exportar()} disabled={exportando}>
+              {exportando ? "Preparando…" : "Exportar planilla (CSV)"}
+            </button>
+          </div>
         </div>
+        {seleccionando && (
+          <div className="barra-seleccion">
+            <strong>{elegidos.size} seleccionados</strong>
+            <button type="button" className="link" onClick={() => setElegidos(new Set([...elegidos, ...(filas ?? []).map((b) => b.id)]))}>Todos los de la página</button>
+            <button type="button" className="link" disabled={eligiendoTodos} onClick={() => void elegirTodos()}>
+              {eligiendoTodos ? "Seleccionando…" : `Todos los filtrados (${Math.min(total, 2000)})`}
+            </button>
+            {elegidos.size > 0 && <button type="button" className="link" onClick={() => setElegidos(new Set())}>Limpiar</button>}
+            <button type="button" className="btn primary" disabled={!elegidos.size}
+              onClick={() => navegar("/remitos/nuevo", { state: { bienes: [...elegidos] } })}>Trasladar con remito →</button>
+          </div>
+        )}
         <div className="filters">
           <input className="q" type="search" value={texto} onChange={(e) => setTexto(e.target.value)}
             placeholder="Número, descripción, marca, serie, responsable…" aria-label="Buscar en el listado" />
@@ -182,7 +223,8 @@ export function Listado() {
           </div>
         ) : (
           <>
-            <ListaBienes bienes={filas} />
+            <ListaBienes bienes={filas} elegidos={seleccionando ? elegidos : undefined}
+              onAlternar={(id) => setElegidos((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
             {filas.length < total && (
               <button type="button" className="btn" onClick={() => void verMas()} disabled={masCargando}>
                 {masCargando ? "Cargando…" : `Ver más (${total - filas.length} restantes)`}

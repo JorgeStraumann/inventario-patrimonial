@@ -89,6 +89,7 @@ export interface BienFila {
   estado: Estado;
   atributos: unknown;
   origen: Record<string, unknown> | null;
+  numeros_anteriores?: string[];
   fecha_alta: string | null;
   expediente: string;
   observaciones: string;
@@ -103,7 +104,7 @@ export interface BienFila {
 export interface Movimiento {
   id: number;
   fecha: string;
-  tipo: "alta" | "traslado" | "correccion" | "importacion";
+  tipo: "alta" | "traslado" | "correccion" | "importacion" | "renumeracion";
   ubicacion_id: string | null;
   ubicacion_nombre: string;
   responsable: string;

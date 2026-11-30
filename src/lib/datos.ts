@@ -77,6 +77,14 @@ export async function buscarBienes(claves: string[], textoQr?: string): Promise<
   }
   const qr = textoQr?.trim();
   if (qr) {
+    // Número viejo de un bien re-etiquetado.
+    const viejo = qr.toUpperCase().replace(/\s/g, "");
+    if (/^[A-Z]{1,3}\d{4,16}$/.test(viejo)) {
+      const r = await supabase.from("bienes").select(COLUMNAS_BIEN).contains("numeros_anteriores", [viejo])
+        .overrideTypes<BienFila[], { merge: false }>();
+      if (r.error) throw r.error;
+      if (r.data.length) return r.data.map(ordenarFotos);
+    }
     const { data, error } = await supabase.from("bienes").select(COLUMNAS_BIEN).eq("qr_texto", qr)
       .overrideTypes<BienFila[], { merge: false }>();
     if (error) throw error;
@@ -420,4 +428,42 @@ export async function actualizarDatosRapidos(id: string, d: DatosRapidos): Promi
     estado: d.estado,
   }).eq("id", id);
   if (error) throw error;
+}
+
+// ---------- cambio de número (re-etiquetado) ----------
+
+export async function cambiarNumero(id: string, nuevo: string, motivo: string): Promise<string> {
+  const { data, error } = await supabase.rpc("cambiar_numero", { p_bien: id, p_nuevo: nuevo, p_motivo: motivo });
+  if (error) throw error;
+  return data as unknown as string;
+}
+
+// ---------- historial de inventarios de un bien ----------
+
+export interface InventarioDelBien {
+  resultado: "encontrado" | "sobrante" | "no_registrado" | "faltante";
+  accion: string;
+  manual: boolean;
+  escaneado_en: string;
+  control: { id: string; nro: number; ubicacion_nombre: string; estado: string; iniciado_en: string; cerrado_en: string | null } | null;
+}
+
+export async function inventariosDelBien(bienId: string): Promise<InventarioDelBien[]> {
+  const { data, error } = await supabase.from("control_items")
+    .select("resultado, accion, manual, escaneado_en, control:controles(id, nro, ubicacion_nombre, estado, iniciado_en, cerrado_en)")
+    .eq("bien_id", bienId).order("escaneado_en", { ascending: false }).limit(50);
+  if (error) throw error;
+  return (data ?? []) as unknown as InventarioDelBien[];
+}
+
+/** Bienes por id (para precargar un remito desde el listado), de a 100. */
+export async function bienesPorIds(ids: string[]): Promise<BienFila[]> {
+  const out: BienFila[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from("bienes").select(COLUMNAS_BIEN).in("id", ids.slice(i, i + 100))
+      .overrideTypes<BienFila[], { merge: false }>();
+    if (error) throw error;
+    out.push(...data.map(ordenarFotos));
+  }
+  return out;
 }

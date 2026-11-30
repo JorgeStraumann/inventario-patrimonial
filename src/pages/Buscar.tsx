@@ -4,14 +4,14 @@ import { useSesion } from "../hooks/sesion";
 import { useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
 import { Cargando, Etiqueta, ListaBienes } from "../components/ui";
-import { buscarBienes, contarPorOrganismo, contarSinUbicar, ultimosBienes } from "../lib/datos";
+import { buscarBienes, contarPorOrganismo, contarSinUbicar, FILTROS_VACIOS, listarBienes, ultimosBienes } from "../lib/datos";
 import { canonNumero, clavesCandidatas, esNumeroCompleto, extraerNumero } from "../lib/numero";
 import { mensajeError } from "../lib/supabase";
 import type { BienFila } from "../lib/tipos";
 
 type Resultado =
   | { tipo: "buscando" }
-  | { tipo: "varios"; bienes: BienFila[] }
+  | { tipo: "varios"; bienes: BienFila[]; porTexto?: string; total?: number }
   | { tipo: "ninguno"; texto: string; numero: string; viaQr: boolean }
   | { tipo: "error"; mensaje: string };
 
@@ -33,13 +33,22 @@ export function Buscar() {
     if (!t) return;
     setResultado({ tipo: "buscando" });
     try {
-      const encontrados = await buscarBienes(clavesCandidatas(t), viaQr ? t : undefined);
+      let encontrados = await buscarBienes(clavesCandidatas(t), viaQr ? t : undefined);
+      let porTexto: string | undefined;
+      let total = encontrados.length;
+      // Sin número o sin resultados: se busca por serie, descripción, marca, modelo u observaciones.
+      if (!encontrados.length && t.length >= 3) {
+        const r = await listarBienes({ ...FILTROS_VACIOS, texto: t }, 0, 50);
+        encontrados = r.filas;
+        total = r.total;
+        porTexto = t;
+      }
       const unico = encontrados[0];
       if (encontrados.length === 1 && unico) {
         setResultado(null);
-        navegar(`/bien/${unico.numero}`, { state: { via: viaQr ? "qr" : "numero" } });
+        navegar(`/bien/${unico.numero}`, { state: { via: porTexto ? "texto" : viaQr ? "qr" : "numero" } });
       } else if (encontrados.length > 1) {
-        setResultado({ tipo: "varios", bienes: encontrados });
+        setResultado({ tipo: "varios", bienes: encontrados, porTexto, total });
       } else {
         setResultado({ tipo: "ninguno", texto: t, numero: canonNumero(extraerNumero(t)), viaQr });
       }
@@ -80,7 +89,7 @@ export function Buscar() {
       <div className="scan">
         <div className="eyebrow">Identificar un bien</div>
         <h2>Escaneá la etiqueta</h2>
-        <p>Apretá el gatillo del lector apuntando al QR, usá la cámara o escribí el número.</p>
+        <p>Apretá el gatillo del lector apuntando al QR, usá la cámara o escribí el número. Si la etiqueta está rota, buscá por serie o descripción.</p>
         <div className={conFoco ? "reader on" : "reader"} aria-live="polite">
           <span className="dot" />
           <span>{conFoco ? "Lector listo: apretá el gatillo" : "Tocá la pantalla una vez para activar el lector"}</span>
@@ -93,10 +102,10 @@ export function Buscar() {
           </svg>
           Escanear con la cámara
         </button>
-        <div className="or">o escribí el número</div>
+        <div className="or">o escribí número, serie o descripción</div>
         <form className="search-row" onSubmit={enviar} autoComplete="off">
           <input type="text" className="mono" value={entrada} onChange={(e) => setEntrada(e.target.value)}
-            placeholder="A00000016812, PA1046 o 16812" aria-label="Número de inventario" enterKeyHint="search" />
+            placeholder="A00000016812, 16812, serie o «monitor viewsonic»" aria-label="Número, serie o descripción" enterKeyHint="search" />
           <button className="btn primary" type="submit">Buscar</button>
         </form>
 
@@ -104,7 +113,12 @@ export function Buscar() {
         {resultado?.tipo === "error" && <div className="status err"><strong>{resultado.mensaje}</strong></div>}
         {resultado?.tipo === "varios" && (
           <div className="status">
-            <strong>Hay {resultado.bienes.length} bienes con ese número en distintos organismos. Elegí cuál:</strong>
+            <strong>{resultado.porTexto
+              ? `${(resultado.total ?? resultado.bienes.length).toLocaleString("es-UY")} bienes coinciden con «${resultado.porTexto}»${(resultado.total ?? 0) > resultado.bienes.length ? ` (se muestran ${resultado.bienes.length})` : ""}:`
+              : `Hay ${resultado.bienes.length} bienes con ese número en distintos organismos. Elegí cuál:`}</strong>
+            {resultado.porTexto && (resultado.total ?? 0) > resultado.bienes.length && (
+              <Link className="btn" to={`/listado?q=${encodeURIComponent(resultado.porTexto)}`}>Ver todos en el listado</Link>
+            )}
             <ListaBienes bienes={resultado.bienes} />
           </div>
         )}

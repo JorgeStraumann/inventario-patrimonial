@@ -3,14 +3,14 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { Cargando, enEdificio, Etiqueta, SelectorEdificio, SelectorUbicacion, SIN_EDIFICIO, useAviso } from "../components/ui";
 import { FILTROS_VACIOS, todosLosBienes } from "../lib/datos";
-import { DIMENSIONES, iniciarControl, listarControles, reporteAgrupado, reporteMovimientos, ubicacionesSinControl,
-  type Control, type Dimension, type FilaAgrupada, type FilaMovimiento, type FiltrosReporte, type UbicacionSinControl } from "../lib/reportes";
+import { DIMENSIONES, iniciarControl, listarControles, reporteAgrupado, reporteMovimientos, reporteNube, ubicacionesSinControl,
+  type Control, type Dimension, type FilaAgrupada, type FilaMovimiento, type FilaNube, type FiltrosReporte, type UbicacionSinControl } from "../lib/reportes";
 import { descargarCsv, fmtFecha, fmtFechaHora, hoy, rangoMes } from "../lib/descarga";
 import { mensajeError } from "../lib/supabase";
 import { ESTADOS, nombreUnidad, SITUACIONES, UNIDADES, type BienFila, type Estado } from "../lib/tipos";
 
-type Pestana = "resumen" | "movimientos" | "planilla" | "controles";
-const PESTANAS: [Pestana, string][] = [["resumen", "Resumen"], ["movimientos", "Movimientos"], ["planilla", "Planilla por ubicación"], ["controles", "Inventarios"]];
+type Pestana = "resumen" | "movimientos" | "planilla" | "controles" | "nube";
+const PESTANAS: [Pestana, string][] = [["resumen", "Resumen"], ["movimientos", "Movimientos"], ["planilla", "Planilla por ubicación"], ["controles", "Inventarios"], ["nube", "Nube"]];
 
 export function Reportes() {
   const [params, setParams] = useSearchParams();
@@ -26,6 +26,7 @@ export function Reportes() {
       {pestana === "movimientos" && <Movimientos />}
       {pestana === "planilla" && <Planilla />}
       {pestana === "controles" && <ReporteControles />}
+      {pestana === "nube" && <ReporteNube />}
     </section>
   );
 }
@@ -472,5 +473,77 @@ function ReporteControles() {
         )}
       </div>
     </>
+  );
+}
+
+// ---------- lo que está en la Nube ----------
+
+const diasDesde = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : null);
+
+function ReporteNube() {
+  const [filas, setFilas] = useState<FilaNube[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [texto, setTexto] = useState("");
+  const [antiguedad, setAntiguedad] = useState(0);
+
+  useEffect(() => {
+    reporteNube().then(setFilas).catch((e: unknown) => setError(mensajeError(e)));
+  }, []);
+
+  const visibles = useMemo(() => {
+    const t = texto.trim().toLowerCase();
+    return (filas ?? []).filter((f) => {
+      const d = diasDesde(f.desde) ?? 0;
+      if (antiguedad && d < antiguedad) return false;
+      if (!t) return true;
+      return [f.numero, f.categoria, f.descripcion, f.origen, f.nota].join(" ").toLowerCase().includes(t);
+    });
+  }, [filas, texto, antiguedad]);
+
+  return (
+    <div className="panel">
+      <TituloImpresion titulo="Bienes en la Nube de inventarios" detalle={`${visibles.length} bienes`} />
+      <div className="list-head no-print">
+        <h2>En la Nube {filas ? `(${visibles.length.toLocaleString("es-UY")})` : ""}</h2>
+        <div className="actions">
+          <button type="button" className="btn" disabled={!visibles.length}
+            onClick={() => descargarCsv("nube-inventarios", ["Número", "Categoría", "Descripción", "En la nube desde", "Días", "Salió de", "Nota", "Situación"],
+              visibles.map((f) => [f.numero, f.categoria, f.descripcion, f.desde ? fmtFecha(f.desde) : "", diasDesde(f.desde) ?? "", f.origen, f.nota, f.situacion]))}>
+            Exportar (CSV)</button>
+          <button type="button" className="btn" onClick={() => window.print()}>Imprimir / PDF</button>
+        </div>
+      </div>
+      <p className="note no-print">Bienes que no aparecieron y se mandaron a la nube (u otra ubicación virtual): desde cuándo están y de qué oficina salieron.
+        Cuando aparecen en otro inventario quedan en amarillo y, al cerrarlo, pasan a esa oficina.</p>
+      <div className="filters no-print">
+        <input className="q" type="search" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar por número, bien u oficina de origen…" aria-label="Buscar" />
+        <select value={antiguedad} onChange={(e) => setAntiguedad(Number(e.target.value))} aria-label="Antigüedad">
+          <option value={0}>Cualquier antigüedad</option>
+          <option value={30}>Más de 30 días</option>
+          <option value={90}>Más de 90 días</option>
+          <option value={365}>Más de un año</option>
+        </select>
+      </div>
+      {error ? <p className="err-text">{error}</p> : filas === null ? <Cargando /> : visibles.length === 0 ? <p className="note">No hay bienes en la nube con esos filtros.</p> : (
+        <div className="tabla-scroll alto">
+          <table className="tabla">
+            <thead><tr><th>Número</th><th>Bien</th><th>Desde</th><th className="num">Días</th><th>Salió de</th><th>Nota</th></tr></thead>
+            <tbody>
+              {visibles.slice(0, 2000).map((f) => (
+                <tr key={f.numero}>
+                  <td><Link to={`/bien/${f.numero}`}><span className="mono">{f.numero}</span></Link></td>
+                  <td>{[f.categoria, f.descripcion].filter(Boolean).join(" — ")}</td>
+                  <td className="nowrap">{f.desde ? fmtFecha(f.desde) : "—"}</td>
+                  <td className="num">{diasDesde(f.desde) ?? "—"}</td>
+                  <td>{f.origen || "—"}</td>
+                  <td>{f.nota}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {visibles.length > 2000 && <p className="note">Se muestran 2000 de {visibles.length}. Exportá para ver todos.</p>}
+    </div>
   );
 }

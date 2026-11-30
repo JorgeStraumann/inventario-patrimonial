@@ -363,11 +363,45 @@ begin
   end;
 end $$;
 
+-- ---------- cambio de número y nube (como admin) ----------
+do $$
+declare v text;
+begin
+  v := public.cambiar_numero((select id from public.bienes where numero = 'A00000090003'), 'a00000095555', 'Etiqueta rota');
+  assert v = 'A00000095555', 'número nuevo normalizado';
+  assert (select numeros_anteriores from public.bienes where numero = 'A00000095555') = array['A00000090003'], 'guarda el anterior';
+  assert exists (select 1 from public.movimientos m join public.bienes b on b.id = m.bien_id
+                  where b.numero = 'A00000095555' and m.tipo = 'renumeracion'
+                    and m.nota = 'Número cambiado de A00000090003 a A00000095555 — Etiqueta rota'), 'queda en el historial';
+  assert (select clave from public.bienes where numero = 'A00000095555') = 'A95555', 'la clave se recalcula';
+  begin
+    perform public.cambiar_numero((select id from public.bienes where numero = 'A00000095555'), 'A00000090001');
+    raise exception 'FALLA: permitió un número repetido';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
+  begin
+    perform public.cambiar_numero((select id from public.bienes where numero = 'A00000095555'), 'X1234');
+    raise exception 'FALLA: permitió un prefijo desconocido';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
+  -- el faltante del inventario está en la nube: el reporte dice de dónde salió
+  assert (select origen from public.reporte_nube() where numero = 'A00000090002') = 'SALA CONTROL', 'origen en el reporte de la nube';
+  assert (select desde is not null from public.reporte_nube() where numero = 'A00000090002'), 'fecha de llegada a la nube';
+end $$;
+
 -- consulta: ve reportes y controles, no puede iniciar
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false); end $$;
 do $$ begin
   assert (select count(*) from public.controles) = 1, 'consulta ve los controles';
   assert (select count(*) from public.remitos) = 2, 'consulta ve los remitos';
+  begin
+    perform public.cambiar_numero((select id from public.bienes limit 1), 'A00000077777');
+    raise exception 'FALLA: consulta pudo cambiar un número';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
   begin
     perform public.emitir_remito((select id from public.ubicaciones limit 1), array(select id from public.bienes limit 1));
     raise exception 'FALLA: consulta pudo emitir un remito';

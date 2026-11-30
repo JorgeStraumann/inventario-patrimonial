@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR, useConFoco } from "../hooks/useLectorTeclado";
@@ -9,6 +9,7 @@ import { actualizarDatosRapidos, buscarBienes, FILTROS_VACIOS, nombresDe, obtene
 import { borrarControl, cerrarControl, iniciarControl, listarControles, obtenerControl, quitarItem, registrarItem,
   type Control as TControl, type ItemControl, type OpcionesCierre } from "../lib/reportes";
 import { avance, clasificarEscaneo, TEXTO_RESULTADO } from "../lib/control";
+import { buscarEnLista, cargarPendientes, conTiempo, esErrorDeRed, guardarPendientes, type LecturaPendiente } from "../lib/sinConexion";
 import { canonNumero, claveDe, clavesCandidatas, extraerNumero } from "../lib/numero";
 import { descargarCsv, fmtFechaHora, pitido } from "../lib/descarga";
 import { mensajeError } from "../lib/supabase";
@@ -144,6 +145,17 @@ export function ControlDetalle() {
   const [opciones, setOpciones] = useState<OpcionesCierre>({ trasladarSobrantes: true, faltantesANube: true, marcarSituacion: true });
   const [filtroColor, setFiltroColor] = useState<Color | "todos">("todos");
   const [detalle, setDetalle] = useState<FilaImagen | null>(null);
+  // Lecturas hechas sin conexión, que se suben cuando vuelve la señal.
+  const [pendientes, setPendientesEstado] = useState<LecturaPendiente[]>(() => cargarPendientes(id));
+  const pendientesRef = useRef(pendientes);
+  const setPendientes = useCallback((f: (prev: LecturaPendiente[]) => LecturaPendiente[]) => {
+    const n = f(pendientesRef.current);
+    pendientesRef.current = n;
+    guardarPendientes(id, n);
+    setPendientesEstado(n);
+  }, [id]);
+  const [subiendo, setSubiendo] = useState(false);
+  const [sinRed, setSinRed] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
   const [cerrando, setCerrando] = useState(false);
   const [usuario, setUsuario] = useState("");
@@ -186,8 +198,12 @@ export function ControlDetalle() {
     if (!control || control.estado !== "abierto") return;
     const t = texto.trim();
     if (!t) return;
+    if (!navigator.onLine) {
+      guardarSinConexion(t);
+      return;
+    }
     try {
-      const candidatos = await buscarBienes(clavesCandidatas(t), t);
+      const candidatos = await conTiempo(buscarBienes(clavesCandidatas(t), t));
       const bien = candidatos.find((b) => b.ubicacion_id === control.ubicacion_id) ?? (candidatos.length === 1 ? candidatos[0] : undefined) ?? null;
       const numero = bien?.numero ?? canonNumero(extraerNumero(t));
       const previo = porNumero.get(numero);
@@ -197,7 +213,7 @@ export function ControlDetalle() {
         return;
       }
       const resultado = clasificarEscaneo(bien, control.ubicacion_id);
-      const item = await registrarItem(control.id, numero, bien?.id ?? null, resultado);
+      const item = await conTiempo(registrarItem(control.id, numero, bien?.id ?? null, resultado));
       setItems((prev) => [item, ...prev.filter((x) => x.numero !== numero)]);
       if (bien) setBienesEscaneados((prev) => new Map(prev).set(bien.id, bien));
       if (resultado === "encontrado") {
@@ -211,10 +227,80 @@ export function ControlDetalle() {
         setUltima({ tipo: "error", texto: "No está registrado en el inventario", numero });
       }
     } catch (e) {
+      if (esErrorDeRed(e)) {
+        guardarSinConexion(t);
+        return;
+      }
       pitido("error");
       setUltima({ tipo: "error", texto: mensajeError(e) });
     }
-  }, [control, porNumero]);
+  }, [control, porNumero, esperados]);
+
+  /** Sin señal: si es de la oficina se marca verde ya; si no, queda pendiente para clasificar después. */
+  function guardarSinConexion(t: string) {
+    setSinRed(true);
+    const bien = buscarEnLista(t, esperados);
+    const ya = pendientesRef.current.some((p) => p.texto === t || (bien && p.bienId === bien.id)) || (bien && porNumero.has(bien.numero));
+    if (ya) {
+      pitido("aviso");
+      setUltima({ tipo: "aviso", texto: "Ya estaba escaneado", numero: bien?.numero });
+      return;
+    }
+    const ahora = new Date().toISOString();
+    if (bien) {
+      setPendientes((prev) => [...prev, { texto: t, numero: bien.numero, bienId: bien.id, resultado: "encontrado", guardadaEn: ahora }]);
+      setItems((prev) => [{ id: -Date.now(), numero: bien.numero, bien_id: bien.id, resultado: "encontrado", escaneado_en: ahora, accion: "", manual: false }, ...prev]);
+      pitido("ok");
+      setUltima({ tipo: "ok", texto: "Encontrado (sin señal: se sube cuando vuelva)", numero: bien.numero });
+    } else {
+      setPendientes((prev) => [...prev, { texto: t, guardadaEn: ahora }]);
+      pitido("aviso");
+      setUltima({ tipo: "aviso", texto: "Sin señal: guardado, se revisa cuando vuelva la conexión", numero: canonNumero(extraerNumero(t)) });
+    }
+  }
+
+  /** Sube lo pendiente, en orden. Se corta si se vuelve a perder la señal. */
+  const sincronizar = useCallback(async () => {
+    if (!control || control.estado !== "abierto" || subiendo || !pendientesRef.current.length) return;
+    setSubiendo(true);
+    let subidas = 0;
+    try {
+      for (const p of [...pendientesRef.current]) {
+        try {
+          if (p.bienId && p.numero && p.resultado) {
+            await conTiempo(registrarItem(control.id, p.numero, p.bienId, p.resultado));
+          } else {
+            const candidatos = await conTiempo(buscarBienes(clavesCandidatas(p.texto), p.texto));
+            const bien = candidatos.find((b) => b.ubicacion_id === control.ubicacion_id) ?? (candidatos.length === 1 ? candidatos[0] : undefined) ?? null;
+            await conTiempo(registrarItem(control.id, bien?.numero ?? canonNumero(extraerNumero(p.texto)), bien?.id ?? null, clasificarEscaneo(bien, control.ubicacion_id)));
+          }
+          subidas++;
+          setPendientes((prev) => prev.filter((x) => x !== p));
+        } catch (e) {
+          if (esErrorDeRed(e)) break;
+          setPendientes((prev) => prev.filter((x) => x !== p));
+          avisar(`${p.texto}: ${mensajeError(e)}`);
+        }
+      }
+    } finally {
+      setSubiendo(false);
+    }
+    if (subidas) {
+      setSinRed(false);
+      avisar(`Se subieron ${subidas} lecturas hechas sin señal`);
+      await cargar();
+    }
+  }, [control, subiendo, setPendientes, avisar, cargar]);
+
+  useEffect(() => {
+    const alVolver = () => void sincronizar();
+    window.addEventListener("online", alVolver);
+    const t = pendientes.length ? window.setInterval(alVolver, 15000) : undefined;
+    return () => {
+      window.removeEventListener("online", alVolver);
+      window.clearInterval(t);
+    };
+  }, [sincronizar, pendientes.length]);
 
   // Lector Bluebird (modo teclado): la app manda acá las lecturas mientras esta pantalla está abierta.
   useEffect(() => {
@@ -258,6 +344,11 @@ export function ControlDetalle() {
   }
 
   async function quitar(item: ItemControl) {
+    if (item.id < 0) {
+      setItems((prev) => prev.filter((x) => x.id !== item.id));
+      setPendientes((prev) => prev.filter((p) => p.bienId !== item.bien_id));
+      return;
+    }
     try {
       await quitarItem(item.id);
       setItems((prev) => prev.filter((x) => x.id !== item.id));
@@ -323,6 +414,10 @@ export function ControlDetalle() {
         clave: `i${i.id}`, numero: i.numero, color: "amarillo", item: i, bienId: i.bien_id ?? undefined, descripcion: descripcionDe(i.bien_id),
         detalle: `registrado en ${bienesEscaneados.get(i.bien_id ?? "")?.ubicacion?.nombre ?? "otra ubicación"}`,
       })),
+      ...pendientes.filter((p) => !p.bienId).map((p, n): FilaImagen => ({
+        clave: `p${n}${p.texto}`, numero: canonNumero(extraerNumero(p.texto)), color: "gris",
+        descripcion: "Leído sin señal: se clasifica cuando vuelva la conexión", detalle: "pendiente de subir",
+      })),
       ...items.filter((i) => i.resultado === "no_registrado").map((i): FilaImagen => ({
         clave: `i${i.id}`, numero: i.numero, color: "gris", item: i, descripcion: "No está registrado en el inventario", detalle: "",
       })),
@@ -371,6 +466,15 @@ export function ControlDetalle() {
           {noRegistrados.length > 0 && <span>No registrados: {noRegistrados.length}</span>}
         </div>
       </div>
+
+      {abierto && (pendientes.length > 0 || sinRed) && (
+        <div className={pendientes.length ? "banner warn" : "banner"} role="status">
+          {pendientes.length
+            ? <>Sin señal: <b>{pendientes.length}</b> {pendientes.length === 1 ? "lectura guardada" : "lecturas guardadas"} en este aparato. Se suben solas cuando vuelve la conexión. No cierres la sesión.{" "}
+              <button type="button" className="link" disabled={subiendo} onClick={() => void sincronizar()}>{subiendo ? "Subiendo…" : "Subir ahora"}</button></>
+            : "Volvió la conexión."}
+        </div>
+      )}
 
       {abierto && (
         <div className="scan">
@@ -451,7 +555,8 @@ export function ControlDetalle() {
           </>
         )}
         <div className="actions">
-          {abierto && <button type="button" className="btn primary" onClick={() => setConfirmando(true)} disabled={cerrando}>Cerrar inventario…</button>}
+          {abierto && <button type="button" className="btn primary" onClick={() => setConfirmando(true)} disabled={cerrando || pendientes.length > 0}>Cerrar inventario…</button>}
+          {abierto && pendientes.length > 0 && <span className="note aviso">Para cerrar, primero tienen que subirse las {pendientes.length} lecturas hechas sin señal.</span>}
           <button type="button" className="btn" onClick={exportar}>Exportar (CSV)</button>
           <button type="button" className="btn" onClick={() => window.print()}>Imprimir</button>
           {(esAdmin || (control.estado === "abierto" && control.usuario === perfil?.id)) && (
