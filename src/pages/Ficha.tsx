@@ -184,7 +184,7 @@ export function Ficha() {
                     <strong>{TIPO_MOV[m.tipo]}</strong>
                     {m.ubicacion_nombre || "sin ubicación"}{m.responsable ? ` — ${m.responsable}` : ""}
                   </div>
-                  {m.nota && <div className="note">{m.nota}</div>}
+                  {m.nota && <div className="note">{m.remito_id ? <Link to={`/remitos/${m.remito_id}`}>{m.nota}</Link> : m.nota}</div>}
                   <div className="when">
                     {fmtFecha(m.fecha)}{m.usuario && nombres.get(m.usuario) ? ` · ${nombres.get(m.usuario)}` : ""}
                   </div>

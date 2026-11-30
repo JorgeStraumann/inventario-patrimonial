@@ -309,10 +309,52 @@ begin
   end;
 end $$;
 
+-- ---------- remitos (como admin) ----------
+insert into public.ubicaciones (nombre) values ('DEPOSITO REMITO');
+do $$
+declare
+  r jsonb;
+  r2 jsonb;
+begin
+  r := public.emitir_remito(
+    (select id from public.ubicaciones where nombre = 'DEPOSITO REMITO'),
+    array(select id from public.bienes where numero in ('A00000090001', 'A00000090009')),
+    current_date, 'INC-123', 'Mudanza de sala', 'Depósito central');
+  assert (r ->> 'cantidad')::int = 2, 'remito con 2 bienes: ' || r::text;
+  assert (select count(*) from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id
+          where u.nombre = 'DEPOSITO REMITO' and b.responsable = 'Depósito central') = 2, 'bienes trasladados';
+  assert (select count(*) from public.movimientos where remito_id = (r ->> 'id')::uuid and tipo = 'traslado'
+          and nota = 'Remito N° ' || (r ->> 'nro') || ' — Mudanza de sala') = 2, 'historial apunta al remito';
+  assert (select origen_nombre from public.remito_items i join public.bienes b on b.id = i.bien_id
+          where b.numero = 'A00000090009') = 'NUBE INVENTARIOS', 'guarda el origen';
+  r2 := public.emitir_remito((select id from public.ubicaciones where nombre = 'SALA CONTROL'),
+    array(select id from public.bienes where numero = 'A00000090001'));
+  assert (r2 ->> 'nro')::bigint = (r ->> 'nro')::bigint + 1, 'numeración correlativa';
+  assert (select responsable from public.bienes where numero = 'A00000090001') = 'Depósito central',
+    'sin responsable nuevo, conserva el anterior';
+  begin
+    perform public.emitir_remito((select id from public.ubicaciones limit 1), array[]::uuid[]);
+    raise exception 'FALLA: remito vacío';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
+  begin
+    update public.remitos set incidente = 'x';
+    assert (select count(*) from public.remitos where incidente = 'x') = 0, 'los remitos no se editan';
+  end;
+end $$;
+
 -- consulta: ve reportes y controles, no puede iniciar
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false); end $$;
 do $$ begin
   assert (select count(*) from public.controles) = 1, 'consulta ve los controles';
+  assert (select count(*) from public.remitos) = 2, 'consulta ve los remitos';
+  begin
+    perform public.emitir_remito((select id from public.ubicaciones limit 1), array(select id from public.bienes limit 1));
+    raise exception 'FALLA: consulta pudo emitir un remito';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
   assert (select sum(cantidad) from public.reporte_agrupado('estado', '{}')) = (select count(*) from public.bienes), 'consulta ve reportes';
   begin
     perform public.iniciar_control((select id from public.ubicaciones limit 1));
@@ -327,6 +369,7 @@ do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000
 do $$ begin
   assert (select count(*) from public.reporte_agrupado('estado', '{}')) = 0, 'sin acceso no ve reportes';
   assert (select count(*) from public.controles) = 0, 'sin acceso no ve controles';
+  assert (select count(*) from public.remitos) = 0, 'sin acceso no ve remitos';
 end $$;
 
 reset role;

@@ -391,7 +391,7 @@ export function ControlDetalle() {
           </>
         )}
         <div className="actions">
-          {abierto && <BotonConfirmar confirmar="Tocá de nuevo para cerrar" onConfirm={() => void cerrar()} disabled={cerrando}>Cerrar control</BotonConfirmar>}
+          {abierto && <BotonConfirmar confirmar="Tocá de nuevo para cerrar" onConfirm={() => void cerrar()} disabled={cerrando} principal>Cerrar control</BotonConfirmar>}
           <button type="button" className="btn" onClick={exportar}>Exportar (CSV)</button>
           <button type="button" className="btn" onClick={() => window.print()}>Imprimir</button>
           {(esAdmin || (control.estado === "abierto" && control.usuario === perfil?.id)) && (

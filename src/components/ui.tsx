@@ -98,17 +98,19 @@ export function Cargando({ texto = "Cargando…" }: { texto?: string }) {
 }
 
 /** Botón que pide un segundo toque antes de hacer algo irreversible. */
-export function BotonConfirmar({ children, confirmar, onConfirm, disabled }: {
+export function BotonConfirmar({ children, confirmar, onConfirm, disabled, principal }: {
   children: ReactNode;
   confirmar: string;
   onConfirm: () => void;
   disabled?: boolean;
+  /** Acción principal (no destructiva): se ve con el color de la app en lugar de rojo. */
+  principal?: boolean;
 }) {
   const [armado, setArmado] = useState(false);
   const t = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(t.current), []);
   return (
-    <button type="button" className={armado ? "btn danger armed" : "btn danger"} disabled={disabled}
+    <button type="button" className={principal ? (armado ? "btn primary armed" : "btn primary") : armado ? "btn danger armed" : "btn danger"} disabled={disabled}
       onClick={() => {
         if (!armado) {
           setArmado(true);

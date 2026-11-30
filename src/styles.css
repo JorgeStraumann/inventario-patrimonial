@@ -290,3 +290,11 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
   tr { break-inside: avoid; }
   a { color: #000; text-decoration: none; }
 }
+
+/* Remitos */
+.remito-titulo { font-size: 1.5rem; }
+.firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 48px; font-size: 0.86rem; color: var(--muted); }
+.firmas div { display: grid; gap: 6px; }
+.firmas span { border-top: 1px solid var(--ink); height: 0; }
+@media print { .firmas { color: #000; margin-top: 60px; } .firmas span { border-color: #000; } }
+.btn.primary.armed { background: color-mix(in srgb, var(--accent) 75%, #000); }

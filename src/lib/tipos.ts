@@ -109,6 +109,7 @@ export interface Movimiento {
   responsable: string;
   nota: string;
   usuario: string | null;
+  remito_id?: string | null;
 }
 
 export interface Perfil {
