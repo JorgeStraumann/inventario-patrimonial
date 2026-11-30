@@ -25,6 +25,8 @@ export function Listado() {
     ubicacion: params.get("ubicacion") ?? "",
     unidad: params.get("unidad") ?? "",
     situacion: params.get("situacion") ?? "",
+    desde: params.get("desde") ?? "",
+    hasta: params.get("hasta") ?? "",
   };
   const [ubicTexto, setUbicTexto] = useState(() =>
     filtros.ubicacion === "pendientes" ? SIN_UBICAR : ubicaciones.find((u) => u.id === filtros.ubicacion)?.nombre ?? "");
@@ -165,6 +167,12 @@ export function Listado() {
             {Object.entries(ESTADOS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select>
         </div>
+        {(filtros.desde || filtros.hasta) && (
+          <div className="actions">
+            <span className="chip">Registrados {filtros.desde ? `desde ${filtros.desde}` : ""} {filtros.hasta ? `hasta ${filtros.hasta}` : ""}</span>
+            <button type="button" className="link" onClick={() => { const p = new URLSearchParams(params); p.delete("desde"); p.delete("hasta"); setParams(p, { replace: true }); }}>Quitar</button>
+          </div>
+        )}
       </div>
 
       {error ? <div className="panel"><p className="err-text">{error}</p></div>

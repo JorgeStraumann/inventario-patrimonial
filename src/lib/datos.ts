@@ -100,6 +100,18 @@ export interface FiltrosListado {
   ubicacion: string;
   unidad: string;
   situacion: string;
+  /** Fechas de registro en la app (YYYY-MM-DD), inclusive. */
+  desde?: string;
+  hasta?: string;
+}
+
+export const FILTROS_VACIOS: FiltrosListado = { texto: "", organismo: "", categoria: "", estado: "", ubicacion: "", unidad: "", situacion: "" };
+
+/** Inicio del día local en ISO (para comparar con timestamps). */
+function inicioDia(fecha: string, sumarDias = 0): string {
+  const d = new Date(fecha + "T00:00:00");
+  d.setDate(d.getDate() + sumarDias);
+  return d.toISOString();
 }
 
 /** Escapa los comodines de LIKE para buscar el texto tal cual. */
@@ -122,6 +134,8 @@ export async function listarBienes(f: FiltrosListado, desde: number, cantidad: n
   if (f.estado) q = q.eq("estado", f.estado);
   if (f.unidad) q = q.eq("unidad_ejecutora", f.unidad);
   if (f.situacion) q = q.eq("detalle_ubicacion", f.situacion);
+  if (f.desde) q = q.gte("creado_en", inicioDia(f.desde));
+  if (f.hasta) q = q.lt("creado_en", inicioDia(f.hasta, 1));
   const texto = f.texto.trim().toLowerCase();
   if (texto) q = q.ilike("busqueda", `%${escaparLike(texto)}%`);
   const { data, error, count } = await q.order("numero").range(desde, desde + cantidad - 1)
@@ -157,14 +171,13 @@ export async function contarSinUbicar(virtuales: string[]): Promise<number> {
 }
 
 /** Todos los bienes (para exportar), de a 1000. */
-export async function todosLosBienes(): Promise<BienFila[]> {
+/** Todos los bienes que cumplen los filtros (para exportar o imprimir), de a 1000. */
+export async function todosLosBienes(f: FiltrosListado = FILTROS_VACIOS, virtuales: string[] = []): Promise<BienFila[]> {
   const out: BienFila[] = [];
   for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await supabase.from("bienes").select(COLUMNAS_BIEN).order("numero").range(desde, desde + 999)
-      .overrideTypes<BienFila[], { merge: false }>();
-    if (error) throw error;
-    out.push(...data.map(ordenarFotos));
-    if (data.length < 1000) return out;
+    const { filas } = await listarBienes(f, desde, 1000, virtuales);
+    out.push(...filas);
+    if (filas.length < 1000) return out;
   }
 }
 

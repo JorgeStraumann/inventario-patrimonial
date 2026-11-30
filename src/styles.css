@@ -250,3 +250,43 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .modo input { margin-top: 4px; }
 .situacion { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: var(--warn);
   border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+
+/* Reportes */
+.tabla-scroll.alto { max-height: 70vh; }
+.tabla .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tabla .nowrap { white-space: nowrap; }
+.tabla tr.clic { cursor: pointer; }
+.tabla tr.clic:hover td { background: var(--surface-2); }
+.tabla tfoot th { background: var(--surface-2); }
+.barra-col { width: 30%; min-width: 80px; }
+.barra { display: block; height: 10px; border-radius: 3px; background: var(--accent); opacity: 0.75; }
+.planilla .tilde { width: 28px; text-align: center; }
+.casilla { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: 2px; }
+.solo-imprimir { display: none; }
+
+/* Control de inventario */
+.lectura { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-radius: 10px; padding: 12px 14px; font-size: 1.05rem; }
+.lectura-ok { background: color-mix(in srgb, var(--good) 16%, var(--surface)); color: var(--good); }
+.lectura-aviso { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
+.lectura-error { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
+.lista-control { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lista-control li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 6px; }
+.lista-control a { text-decoration: none; }
+
+/* Impresión: solo el contenido del reporte */
+@media print {
+  .bar, .tabs, .no-print, .toast, .form-foot, .segmented { display: none !important; }
+  .solo-imprimir { display: block; margin-bottom: 8px; }
+  .solo-imprimir h1 { font-size: 16pt; margin: 2px 0; }
+  body { background: #fff; color: #000; font-size: 10pt; }
+  main { max-width: none; padding: 0; }
+  .panel { border: 0; padding: 0; }
+  .tabla-scroll, .tabla-scroll.alto { max-height: none; overflow: visible; border: 0; }
+  .tabla th { position: static; background: #eee; }
+  .tabla th, .tabla td { padding: 3px 6px; border-bottom: 1px solid #bbb; }
+  .tag { background: none; color: #000; padding: 0; }
+  .tag::before { display: none; }
+  .tag .tz { opacity: 1; font-weight: 600; }
+  tr { break-inside: avoid; }
+  a { color: #000; text-decoration: none; }
+}

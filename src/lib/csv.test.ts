@@ -11,3 +11,11 @@ describe("csv", () => {
     expect(armarCsv(["Número", "Piso"], [["A00000016812", 2]])).toBe("﻿Número;Piso\r\nA00000016812;2");
   });
 });
+
+import { rangoMes } from "./descarga";
+describe("rangoMes", () => {
+  it("devuelve el primer y último día del mes", () => {
+    expect(rangoMes("2026-02")).toEqual({ desde: "2026-02-01", hasta: "2026-02-28" });
+    expect(rangoMes("2026-12")).toEqual({ desde: "2026-12-01", hasta: "2026-12-31" });
+  });
+});

@@ -7,6 +7,12 @@ App web instalable para identificar los bienes del Parlamento escaneando su etiq
 - **Lectores Bluebird** (o cualquier lector en modo teclado), **cámara del celular** o número escrito a mano.
 - **Categorías configurables** (Alfombra viene cargada; se agregan Sillas, Escritorios, etc. desde la app, cada una con sus datos propios).
 - **Roles:** Administrador (usuarios, categorías, eliminar), Editor (cargar, editar, trasladar), Consulta (solo mirar).
+- **Reportes** (Reportes): resumen por ubicación, categoría, sucursal, unidad ejecutora, organismo, estado, situación o
+  mes de registro, con filtros; movimientos entre fechas; planilla imprimible por ubicación; controles realizados y
+  ubicaciones sin controlar. Todo se exporta a CSV y se imprime o guarda como PDF.
+- **Control de inventario** (Control): se elige una ubicación y se escanea lo que hay; la app muestra encontrados,
+  faltantes, bienes de otra ubicación (con "Trasladar acá") y no registrados. Al cerrar, los faltantes quedan como
+  "NO SE ENCONTRO EN EL LUGAR" y el control queda registrado.
 - Exportación a planilla CSV para Excel.
 
 Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · Netlify.
@@ -42,6 +48,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261128000001_datos_easy_management.sql` | Formatos de número del sistema anterior (11 y 15 dígitos, PA), marca/modelo/serie, lista de ubicaciones, importador |
 | `20261129000001_unidad_ejecutora_y_situacion.sql` | Unidad ejecutora propia, situación ("No se encontró en el lugar"...), sucursal, importador con modo "completar" |
 | `20261130000001_importacion_rapida.sql` | Importación hasta 25 veces más rápida (no corta por el límite de 8 s de la API) |
+| `20261201000001_reportes_y_controles.sql` | Reportes (resumen agrupado, movimientos), controles de inventario por ubicación y permisos más rápidos |
 
 ### 2. Publicación (Netlify)
 

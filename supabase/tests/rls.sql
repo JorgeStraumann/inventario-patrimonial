@@ -261,5 +261,73 @@ do $$ begin
   assert (select count(*) from public.bienes where numero = 'S000000000005401') = 0, 'admin borra bienes';
 end $$;
 
+-- ---------- reportes y controles (como admin) ----------
+insert into public.ubicaciones (nombre) values ('SALA CONTROL');
+insert into public.bienes (numero, organismo, categoria_id, ubicacion_id, detalle_ubicacion)
+select n, 'CA', c.id, u.id, d
+  from (values ('A00000090001', ''), ('A00000090002', ''), ('A00000090003', 'NO SE ENCONTRO EN EL LUGAR')) v(n, d),
+       public.categorias c, public.ubicaciones u
+ where c.nombre = 'Alfombra' and u.nombre = 'SALA CONTROL';
+insert into public.bienes (numero, organismo, categoria_id, ubicacion_id)
+select 'A00000090009', 'CA', c.id, u.id from public.categorias c, public.ubicaciones u
+ where c.nombre = 'Alfombra' and u.nombre = 'NUBE INVENTARIOS';
+
+do $$
+declare
+  v_control uuid;
+  r jsonb;
+begin
+  assert exists (select 1 from public.ubicaciones_sin_control(12) where nombre = 'SALA CONTROL'), 'sin control todavía';
+  assert (select cantidad from public.reporte_agrupado('ubicacion', '{}') where etiqueta = 'SALA CONTROL') = 3, 'reporte por ubicación';
+  assert (select sum(cantidad) from public.reporte_agrupado('categoria', '{"organismo": "CA"}')) =
+         (select count(*) from public.bienes where organismo = 'CA'), 'reporte por categoría con filtro';
+  assert (select sum(cantidad) from public.reporte_agrupado('organismo', '{"ubicacion": "pendientes"}')) =
+         (select count(*) from public.bienes b left join public.ubicaciones u on u.id = b.ubicacion_id
+           where b.ubicacion_id is null or u.virtual), 'reporte de sin ubicar';
+  assert (select count(*) from public.reporte_agrupado('mes', jsonb_build_object('desde', current_date::text, 'hasta', current_date::text))) >= 1,
+    'reporte por mes de registro';
+  assert (select count(*) from public.reporte_movimientos(current_date - 1, current_date)) > 0, 'reporte de movimientos';
+
+  v_control := public.iniciar_control((select id from public.ubicaciones where nombre = 'SALA CONTROL'));
+  assert (select esperados from public.controles where id = v_control) = 3, 'esperados al iniciar';
+  insert into public.control_items (control_id, numero, bien_id, resultado)
+  select v_control, numero, id, 'encontrado' from public.bienes where numero in ('A00000090001', 'A00000090003');
+  insert into public.control_items (control_id, numero, bien_id, resultado)
+  select v_control, numero, id, 'sobrante' from public.bienes where numero = 'A00000090009';
+  insert into public.control_items (control_id, numero, resultado) values (v_control, 'A00000099999', 'no_registrado');
+
+  r := public.cerrar_control(v_control, true);
+  assert (r ->> 'encontrados')::int = 2 and (r ->> 'faltantes')::int = 1 and (r ->> 'sobrantes')::int = 1
+     and (r ->> 'no_registrados')::int = 1, 'conteos al cerrar: ' || r::text;
+  assert (select detalle_ubicacion from public.bienes where numero = 'A00000090002') = 'NO SE ENCONTRO EN EL LUGAR', 'faltante marcado';
+  assert (select detalle_ubicacion from public.bienes where numero = 'A00000090003') = '', 'encontrado desmarcado';
+  assert not exists (select 1 from public.ubicaciones_sin_control(12) where nombre = 'SALA CONTROL'), 'ya controlada';
+  begin
+    insert into public.control_items (control_id, numero, resultado) values (v_control, 'A00000099998', 'no_registrado');
+    raise exception 'FALLA: se pudo escanear en un control cerrado';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- consulta: ve reportes y controles, no puede iniciar
+do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false); end $$;
+do $$ begin
+  assert (select count(*) from public.controles) = 1, 'consulta ve los controles';
+  assert (select sum(cantidad) from public.reporte_agrupado('estado', '{}')) = (select count(*) from public.bienes), 'consulta ve reportes';
+  begin
+    perform public.iniciar_control((select id from public.ubicaciones limit 1));
+    raise exception 'FALLA: consulta pudo iniciar un control';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
+end $$;
+
+-- inactivo: reportes vacíos
+do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f2', false); end $$;
+do $$ begin
+  assert (select count(*) from public.reporte_agrupado('estado', '{}')) = 0, 'sin acceso no ve reportes';
+  assert (select count(*) from public.controles) = 0, 'sin acceso no ve controles';
+end $$;
+
 reset role;
 select 'RLS OK' as resultado;

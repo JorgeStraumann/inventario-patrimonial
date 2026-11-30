@@ -11,6 +11,8 @@ import { FormBien } from "./pages/FormBien";
 import { Listado } from "./pages/Listado";
 import { Admin } from "./pages/Admin";
 import { Cuenta } from "./pages/Cuenta";
+import { ControlDetalle, Controles } from "./pages/Control";
+import { Reportes } from "./pages/Reportes";
 
 function Encabezado() {
   const { puedeEditar, esAdmin } = useSesion();
@@ -24,6 +26,8 @@ function Encabezado() {
         <nav className="tabs" aria-label="Secciones">
           <NavLink to="/" end>Buscar</NavLink>
           <NavLink to="/listado">Listado</NavLink>
+          <NavLink to="/control">Control</NavLink>
+          <NavLink to="/reportes">Reportes</NavLink>
           {puedeEditar && <NavLink to="/nuevo">+ Nuevo</NavLink>}
           {esAdmin && <NavLink to="/admin">Admin</NavLink>}
           <NavLink to="/cuenta" aria-label="Mi cuenta">Cuenta</NavLink>
@@ -37,7 +41,8 @@ function Rutas() {
   const { cargando, sesion, perfil, puedeEditar, esAdmin, salir } = useSesion();
   const navegar = useNavigate();
   const ubic = useLocation();
-  const enFormulario = ubic.pathname === "/nuevo" || ubic.pathname.endsWith("/editar");
+  // En el formulario y en un control abierto, las lecturas van a esa pantalla en lugar de abrir una búsqueda.
+  const enFormulario = ubic.pathname === "/nuevo" || ubic.pathname.endsWith("/editar") || ubic.pathname.startsWith("/control/");
 
   // Lector de QR en modo teclado: en el formulario completa el número; en el resto, busca.
   const alLeer = useCallback((texto: string) => {
@@ -72,6 +77,9 @@ function Rutas() {
           <Route path="/nuevo" element={puedeEditar ? <FormBien /> : <Navigate to="/" replace />} />
           <Route path="/admin" element={esAdmin ? <Admin /> : <Navigate to="/" replace />} />
           <Route path="/cuenta" element={<Cuenta />} />
+          <Route path="/control" element={<Controles />} />
+          <Route path="/control/:id" element={<ControlDetalle />} />
+          <Route path="/reportes" element={<Reportes />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
