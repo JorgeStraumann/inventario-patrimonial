@@ -6,7 +6,7 @@ import { Escaner } from "../components/Escaner";
 import { BotonConfirmar, Cargando, Etiqueta, SelectorUbicacion, useAviso } from "../components/ui";
 import { buscarBienes, FILTROS_VACIOS, nombresDe, todosLosBienes, trasladarBien } from "../lib/datos";
 import { borrarControl, cerrarControl, iniciarControl, listarControles, obtenerControl, quitarItem, registrarItem,
-  type Control as TControl, type ItemControl } from "../lib/reportes";
+  type Control as TControl, type ItemControl, type OpcionesCierre } from "../lib/reportes";
 import { avance, clasificarEscaneo, TEXTO_RESULTADO } from "../lib/control";
 import { canonNumero, claveDe, clavesCandidatas, extraerNumero } from "../lib/numero";
 import { descargarCsv, fmtFechaHora, pitido } from "../lib/descarga";
@@ -52,16 +52,16 @@ export function Controles() {
       {puedeEditar && (
         <form className="scan" onSubmit={(e) => void iniciar(e)}
           onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
-          <div className="eyebrow">Control de inventario</div>
-          <h2>Recorré una ubicación</h2>
-          <p>Elegí el lugar y escaneá todo lo que hay. La app te dice qué está, qué falta y qué es de otro lado.
-            Al cerrar, lo que faltó queda marcado como "No se encontró en el lugar".</p>
+          <div className="eyebrow">Inventarios</div>
+          <h2>Inventario de una oficina</h2>
+          <p>Elegí la oficina y escaneá todo lo que hay. Verde: es de acá. Amarillo: es de otro lugar (al cerrar pasa a esta oficina).
+            Rojo: era de acá y no apareció (al cerrar va a NUBE INVENTARIOS).</p>
           <div className="field">
             <label htmlFor="ctl-ubic">Ubicación a controlar</label>
             <SelectorUbicacion id="ctl-ubic" valor={ubic} onCambio={setUbic} />
           </div>
           <button type="submit" className="btn primary big" disabled={iniciando || !ubic.trim()}>
-            {iniciando ? "Iniciando…" : "Empezar control"}
+            {iniciando ? "Abriendo…" : "Abrir inventario"}
           </button>
         </form>
       )}
@@ -76,11 +76,11 @@ export function Controles() {
           )}
           <div className="panel">
             <div className="list-head">
-              <h2>Controles realizados</h2>
-              <Link className="btn" to="/reportes?r=controles">Ver reporte</Link>
+              <h2>Inventarios realizados</h2>
+              <Link className="btn" to="/reportes?r=controles">Lista de inventarios</Link>
             </div>
             {cerrados.length ? <div className="rows">{cerrados.slice(0, 30).map((c) => <FilaControl key={c.id} c={c} />)}</div>
-              : <p className="note">Todavía no se cerró ningún control.</p>}
+              : <p className="note">Todavía no se cerró ningún inventario.</p>}
           </div>
         </>
       )}
@@ -93,7 +93,7 @@ function FilaControl({ c }: { c: TControl }) {
     <Link className="row row-btn" to={`/control/${c.id}`}>
       <div className="row-main">
         <div className="row-top">
-          <strong>{c.ubicacion_nombre}</strong>
+          <strong>N° {c.nro} · {c.ubicacion_nombre}</strong>
           <span className={c.estado === "abierto" ? "pill st-regular" : "pill st-bueno"}>{c.estado === "abierto" ? "En curso" : "Cerrado"}</span>
         </div>
         <div className="row-sub">
@@ -108,6 +108,16 @@ function FilaControl({ c }: { c: TControl }) {
 // ---------- un control: escanear y cerrar ----------
 
 type Lectura = { tipo: "ok" | "aviso" | "error"; texto: string; numero?: string };
+type Color = "verde" | "amarillo" | "rojo" | "gris";
+const NOMBRE_COLOR: Record<Color, string> = { verde: "Verdes", amarillo: "Amarillos", rojo: "Rojos", gris: "Sin leer / no registrados" };
+interface FilaImagen {
+  clave: string;
+  numero: string;
+  color: Color;
+  item?: ItemControl;
+  descripcion: string;
+  detalle: string;
+}
 
 export function ControlDetalle() {
   const { id = "" } = useParams();
@@ -122,7 +132,8 @@ export function ControlDetalle() {
   const [ultima, setUltima] = useState<Lectura | null>(null);
   const [manual, setManual] = useState("");
   const [camara, setCamara] = useState(false);
-  const [marcar, setMarcar] = useState(true);
+  const [opciones, setOpciones] = useState<OpcionesCierre>({ trasladarSobrantes: true, faltantesANube: true, marcarSituacion: true });
+  const [filtroColor, setFiltroColor] = useState<Color | "todos">("todos");
   const [cerrando, setCerrando] = useState(false);
   const [usuario, setUsuario] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -231,8 +242,8 @@ export function ControlDetalle() {
     if (!control) return;
     setCerrando(true);
     try {
-      await cerrarControl(control.id, marcar);
-      avisar("Control cerrado");
+      const r = await cerrarControl(control.id, opciones);
+      avisar(`Inventario N° ${control.nro} cerrado: ${r.encontrados ?? 0} verdes, ${r.sobrantes ?? 0} amarillos, ${r.faltantes ?? 0} rojos`);
       await cargar();
     } catch (e) {
       avisar(mensajeError(e));
@@ -267,21 +278,51 @@ export function ControlDetalle() {
 
   if (error) return <div className="panel"><p className="err-text">{error}</p></div>;
   if (control === undefined) return <Cargando />;
-  if (control === null) return <div className="panel empty"><h3>No encontré ese control</h3><Link className="btn" to="/control">Volver</Link></div>;
+  if (control === null) return <div className="panel empty"><h3>No encontré ese inventario</h3><Link className="btn" to="/control">Volver</Link></div>;
 
   const pct = avance(nEncontrados, Math.max(esperados.length, control.esperados));
+
+  // "Imagen" de la oficina: todo lo que debería haber más lo que apareció, con su color.
+  const descripcionDe = (bienId: string | null) => {
+    const b = bienId ? (bienesEscaneados.get(bienId) ?? esperados.find((x) => x.id === bienId)) : undefined;
+    return b ? [categorias.find((c) => c.id === b.categoria_id)?.nombre, b.descripcion, [b.marca, b.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" — ") : "";
+  };
+  const colorDe = (i: ItemControl): Color =>
+    i.resultado === "encontrado" ? "verde" : i.resultado === "sobrante" ? "amarillo" : i.resultado === "faltante" ? "rojo" : "gris";
+  const filas: FilaImagen[] = control.estado === "abierto"
+    ? [
+      ...items.filter((i) => i.resultado === "sobrante").map((i): FilaImagen => ({
+        clave: `i${i.id}`, numero: i.numero, color: "amarillo", item: i, descripcion: descripcionDe(i.bien_id),
+        detalle: `registrado en ${bienesEscaneados.get(i.bien_id ?? "")?.ubicacion?.nombre ?? "otra ubicación"}`,
+      })),
+      ...items.filter((i) => i.resultado === "no_registrado").map((i): FilaImagen => ({
+        clave: `i${i.id}`, numero: i.numero, color: "gris", item: i, descripcion: "No está registrado en el inventario", detalle: "",
+      })),
+      ...esperados.map((b): FilaImagen => {
+        const it = items.find((i) => i.bien_id === b.id && i.resultado === "encontrado");
+        return { clave: `b${b.id}`, numero: b.numero, color: it ? "verde" : "gris", item: it, descripcion: descripcionDe(b.id), detalle: it ? "" : "sin leer" };
+      }),
+    ]
+    : items.map((i): FilaImagen => ({
+      clave: `i${i.id}`, numero: i.numero, color: colorDe(i), item: i,
+      descripcion: i.resultado === "no_registrado" ? "No está registrado en el inventario" : descripcionDe(i.bien_id),
+      detalle: i.accion === "trasladado" ? `pasado a ${control.ubicacion_nombre}` : i.accion === "enviado_a_nube" ? "enviado a la nube de inventarios" : "",
+    }));
+  const orden: Record<Color, number> = { rojo: 0, amarillo: 1, gris: 2, verde: 3 };
+  filas.sort((a, b) => orden[a.color] - orden[b.color] || a.numero.localeCompare(b.numero));
+  const filasVisibles = filtroColor === "todos" ? filas : filas.filter((f) => f.color === filtroColor);
+  const cuenta = {
+    amarillo: filas.filter((f) => f.color === "amarillo").length,
+    gris: filas.filter((f) => f.color === "gris" && f.item?.resultado !== "no_registrado").length,
+  };
   const sobrantes = items.filter((i) => i.resultado === "sobrante");
   const noRegistrados = items.filter((i) => i.resultado === "no_registrado");
   const faltantesCerrado = items.filter((i) => i.resultado === "faltante");
-  const nombreCat = (bienId: string | null) => {
-    const b = bienId ? (bienesEscaneados.get(bienId) ?? esperados.find((x) => x.id === bienId)) : undefined;
-    return b ? [categorias.find((c) => c.id === b.categoria_id)?.nombre, b.descripcion].filter(Boolean).join(" — ") : "";
-  };
 
   return (
     <section className="view">
       <div className="ficha-head">
-        <div className="eyebrow">Control de inventario · {control.estado === "abierto" ? "en curso" : `cerrado el ${fmtFechaHora(control.cerrado_en ?? "")}`}</div>
+        <div className="eyebrow">Inventario N° {control.nro} · {control.estado === "abierto" ? "en curso" : `cerrado el ${fmtFechaHora(control.cerrado_en ?? "")}`}</div>
         <div className="loc-big">{control.ubicacion_nombre}</div>
         <div className="muted">Iniciado {fmtFechaHora(control.iniciado_en)}{usuario ? ` por ${usuario}` : ""}</div>
       </div>
@@ -293,9 +334,10 @@ export function ControlDetalle() {
         </div>
         <progress className="progreso" max={100} value={pct} />
         <div className="row-sub">
-          <span>Faltan: {control.estado === "abierto" ? faltan.length : faltantesCerrado.length}</span>
-          <span>De otra ubicación: {sobrantes.length}</span>
-          <span>No registrados: {noRegistrados.length}</span>
+          <span className="t-verde">Verdes: {nEncontrados}</span>
+          <span className="t-amarillo">Amarillos: {sobrantes.length}</span>
+          <span className={control.estado === "abierto" ? "t-gris" : "t-rojo"}>{control.estado === "abierto" ? `Sin leer: ${faltan.length}` : `Rojos: ${faltantesCerrado.length}`}</span>
+          {noRegistrados.length > 0 && <span>No registrados: {noRegistrados.length}</span>}
         </div>
       </div>
 
@@ -321,81 +363,65 @@ export function ControlDetalle() {
         </div>
       )}
 
-      {sobrantes.length > 0 && (
-        <div className="panel">
-          <h2>De otra ubicación ({sobrantes.length})</h2>
-          <p className="note">Están acá pero registrados en otro lugar. Si quedan acá, trasladalos.</p>
-          <ul className="lista-control">
-            {sobrantes.map((i) => (
-              <li key={i.id}>
-                <Etiqueta numero={i.numero} />
-                <span className="muted">{nombreCat(i.bien_id)} · registrado en {bienesEscaneados.get(i.bien_id ?? "")?.ubicacion?.nombre ?? "otra ubicación"}</span>
-                {abierto && <button type="button" className="btn" onClick={() => void trasladarAca(i)}>Trasladar acá</button>}
-                {abierto && <button type="button" className="link" onClick={() => void quitar(i)}>Quitar</button>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {noRegistrados.length > 0 && (
-        <div className="panel">
-          <h2>No registrados ({noRegistrados.length})</h2>
-          <ul className="lista-control">
-            {noRegistrados.map((i) => (
-              <li key={i.id}>
-                <span className="mono">{i.numero}</span>
-                {puedeEditar && <Link className="btn" to={`/nuevo?numero=${encodeURIComponent(i.numero)}`}>Registrar</Link>}
-                {abierto && <button type="button" className="link" onClick={() => void quitar(i)}>Quitar</button>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       <div className="panel">
-        <h2>{control.estado === "abierto" ? `Faltan escanear (${faltan.length})` : `Faltantes (${faltantesCerrado.length})`}</h2>
-        {(control.estado === "abierto" ? faltan.length : faltantesCerrado.length) === 0 ? <p className="note">Nada pendiente.</p> : (
-          <ul className="lista-control">
-            {control.estado === "abierto"
-              ? faltan.slice(0, 300).map((b) => (
-                <li key={b.id}><Link to={`/bien/${b.numero}`}><Etiqueta numero={b.numero} /></Link><span className="muted">{nombreCat(b.id)}</span></li>
-              ))
-              : faltantesCerrado.slice(0, 300).map((i) => (
-                <li key={i.id}><Link to={`/bien/${i.numero}`}><Etiqueta numero={i.numero} /></Link><span className="muted">{nombreCat(i.bien_id)}</span></li>
-              ))}
+        <div className="list-head">
+          <h2>Imagen de la oficina</h2>
+          <div className="filtro-colores no-print" role="group" aria-label="Mostrar">
+            {(["todos", "verde", "amarillo", "rojo", "gris"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={filtroColor === k} className={`fc fc-${k}`} onClick={() => setFiltroColor(k)}>
+                {k === "todos" ? `Todos (${filas.length})` : `${NOMBRE_COLOR[k]} (${filas.filter((x) => x.color === k).length})`}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="note no-print">
+          <b className="t-verde">Verde</b>: leído y es de acá. <b className="t-amarillo">Amarillo</b>: está acá pero es de otro lugar (al cerrar pasa a esta oficina).{" "}
+          {control.estado === "abierto" ? <><b className="t-gris">Sin leer</b>: falta leer (al cerrar queda <b className="t-rojo">rojo</b> y va a la nube).</>
+            : <><b className="t-rojo">Rojo</b>: era de acá y no apareció.</>}
+        </p>
+        {filasVisibles.length === 0 ? <p className="note">Nada para mostrar.</p> : (
+          <ul className="imagen">
+            {filasVisibles.slice(0, 1000).map((f) => (
+              <li key={f.clave} className={`im im-${f.color}`}>
+                <Link to={`/bien/${f.numero}`}><Etiqueta numero={f.numero} /></Link>
+                <span className="im-desc">{f.descripcion}</span>
+                {f.detalle && <span className="muted im-det">{f.detalle}</span>}
+                <span className="im-acciones">
+                  {abierto && f.item?.resultado === "sobrante" && <button type="button" className="btn" onClick={() => f.item && void trasladarAca(f.item)}>Pasar acá ahora</button>}
+                  {abierto && f.item?.resultado === "no_registrado" && puedeEditar && <Link className="btn" to={`/nuevo?numero=${encodeURIComponent(f.numero)}`}>Registrar</Link>}
+                  {abierto && f.item && <button type="button" className="link" onClick={() => f.item && void quitar(f.item)}>Quitar</button>}
+                </span>
+              </li>
+            ))}
           </ul>
         )}
-      </div>
-
-      <div className="panel">
-        <h2>Encontrados ({nEncontrados})</h2>
-        <ul className="lista-control">
-          {items.filter((i) => i.resultado === "encontrado").slice(0, 300).map((i) => (
-            <li key={i.id}>
-              <Etiqueta numero={i.numero} /><span className="muted">{nombreCat(i.bien_id)}</span>
-              {abierto && <button type="button" className="link" onClick={() => void quitar(i)}>Quitar</button>}
-            </li>
-          ))}
-        </ul>
+        {filasVisibles.length > 1000 && <p className="note">Se muestran 1000 de {filasVisibles.length}. Usá "Exportar" para ver todo.</p>}
       </div>
 
       <div className="panel no-print">
         {abierto && (
           <>
-            <h2>Cerrar el control</h2>
+            <h2>Cerrar el inventario</h2>
             <label className="check">
-              <input type="checkbox" checked={marcar} onChange={(e) => setMarcar(e.target.checked)} />
-              Marcar los {faltan.length} faltantes como "No se encontró en el lugar" (y quitar esa marca a los encontrados)
+              <input type="checkbox" checked={opciones.trasladarSobrantes} onChange={(e) => setOpciones({ ...opciones, trasladarSobrantes: e.target.checked })} />
+              Pasar a {control.ubicacion_nombre} los {cuenta.amarillo} amarillos
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={opciones.faltantesANube} onChange={(e) => setOpciones({ ...opciones, faltantesANube: e.target.checked })} />
+              Enviar a NUBE INVENTARIOS los {cuenta.gris} que no se leyeron (quedan en rojo)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={opciones.marcarSituacion} onChange={(e) => setOpciones({ ...opciones, marcarSituacion: e.target.checked })} />
+              Marcarlos como "No se encontró en el lugar" (y quitar esa marca a los verdes)
             </label>
           </>
         )}
         <div className="actions">
-          {abierto && <BotonConfirmar confirmar="Tocá de nuevo para cerrar" onConfirm={() => void cerrar()} disabled={cerrando} principal>Cerrar control</BotonConfirmar>}
+          {abierto && <BotonConfirmar confirmar="Tocá de nuevo para cerrar" onConfirm={() => void cerrar()} disabled={cerrando} principal>Cerrar inventario</BotonConfirmar>}
           <button type="button" className="btn" onClick={exportar}>Exportar (CSV)</button>
           <button type="button" className="btn" onClick={() => window.print()}>Imprimir</button>
           {(esAdmin || (control.estado === "abierto" && control.usuario === perfil?.id)) && (
-            <BotonConfirmar confirmar="¿Eliminar el control?" onConfirm={() => void eliminar()}>Eliminar</BotonConfirmar>
+            <BotonConfirmar confirmar="¿Eliminar el inventario?" onConfirm={() => void eliminar()}>Eliminar</BotonConfirmar>
           )}
           <Link className="btn" to="/control">Volver</Link>
         </div>

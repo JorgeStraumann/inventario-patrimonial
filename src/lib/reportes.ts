@@ -71,6 +71,7 @@ export type ResultadoControl = "encontrado" | "sobrante" | "no_registrado" | "fa
 
 export interface Control {
   id: string;
+  nro: number;
   ubicacion_id: string;
   ubicacion_nombre: string;
   estado: "abierto" | "cerrado";
@@ -91,6 +92,7 @@ export interface ItemControl {
   bien_id: string | null;
   resultado: ResultadoControl;
   escaneado_en: string;
+  accion: "" | "trasladado" | "enviado_a_nube";
 }
 
 export async function listarControles(limite = 200): Promise<Control[]> {
@@ -104,7 +106,7 @@ export async function obtenerControl(id: string): Promise<{ control: Control; it
   const { data, error } = await supabase.from("controles").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const its = await supabase.from("control_items").select("id, numero, bien_id, resultado, escaneado_en").eq("control_id", id)
+  const its = await supabase.from("control_items").select("id, numero, bien_id, resultado, escaneado_en, accion").eq("control_id", id)
     .order("escaneado_en", { ascending: false }).limit(5000).overrideTypes<ItemControl[], { merge: false }>();
   if (its.error) throw its.error;
   return { control: data as unknown as Control, items: its.data };
@@ -119,7 +121,7 @@ export async function iniciarControl(ubicacionId: string): Promise<string> {
 export async function registrarItem(controlId: string, numero: string, bienId: string | null, resultado: ResultadoControl): Promise<ItemControl> {
   const { data, error } = await supabase.from("control_items")
     .upsert({ control_id: controlId, numero, bien_id: bienId, resultado }, { onConflict: "control_id,numero" })
-    .select("id, numero, bien_id, resultado, escaneado_en").single();
+    .select("id, numero, bien_id, resultado, escaneado_en, accion").single();
   if (error) throw error;
   return data as unknown as ItemControl;
 }
@@ -129,8 +131,16 @@ export async function quitarItem(itemId: number): Promise<void> {
   if (error) throw error;
 }
 
-export async function cerrarControl(id: string, marcarSituacion: boolean): Promise<Record<string, number>> {
-  const { data, error } = await supabase.rpc("cerrar_control", { p_control: id, p_marcar_situacion: marcarSituacion });
+export interface OpcionesCierre {
+  trasladarSobrantes: boolean;
+  faltantesANube: boolean;
+  marcarSituacion: boolean;
+}
+
+export async function cerrarControl(id: string, o: OpcionesCierre): Promise<Record<string, number>> {
+  const { data, error } = await supabase.rpc("cerrar_control", {
+    p_control: id, p_trasladar_sobrantes: o.trasladarSobrantes, p_faltantes_a_nube: o.faltantesANube, p_marcar_situacion: o.marcarSituacion,
+  });
   if (error) throw error;
   return data as unknown as Record<string, number>;
 }

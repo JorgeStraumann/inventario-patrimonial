@@ -10,7 +10,7 @@ import { mensajeError } from "../lib/supabase";
 import { ESTADOS, nombreUnidad, SITUACIONES, UNIDADES, type BienFila, type Estado } from "../lib/tipos";
 
 type Pestana = "resumen" | "movimientos" | "planilla" | "controles";
-const PESTANAS: [Pestana, string][] = [["resumen", "Resumen"], ["movimientos", "Movimientos"], ["planilla", "Planilla por ubicación"], ["controles", "Controles"]];
+const PESTANAS: [Pestana, string][] = [["resumen", "Resumen"], ["movimientos", "Movimientos"], ["planilla", "Planilla por ubicación"], ["controles", "Inventarios"]];
 
 export function Reportes() {
   const [params, setParams] = useSearchParams();
@@ -311,7 +311,7 @@ function Planilla() {
       <div className="field no-print">
         <label htmlFor="pl-ubic">Ubicación</label>
         <SelectorUbicacion id="pl-ubic" valor={ubic} onCambio={setUbic} />
-        <span className="hint">Lista para imprimir y recorrer el lugar tildando lo que está. Para hacerlo con el lector, usá <Link to="/control">Control</Link>.</span>
+        <span className="hint">Lista para imprimir y recorrer el lugar tildando lo que está. Para hacerlo con el lector, usá <Link to="/control">Inventarios</Link>.</span>
       </div>
       {cargando ? <Cargando /> : bienes && (
         ordenados.length === 0 ? <p className="note">No hay bienes registrados en esa ubicación.</p> : (
@@ -348,6 +348,10 @@ function ReporteControles() {
   const [controles, setControles] = useState<Control[] | null>(null);
   const [meses, setMeses] = useState(12);
   const [pendientes, setPendientes] = useState<UbicacionSinControl[] | null>(null);
+  const [fDesde, setFDesde] = useState(hoy(-365));
+  const [fHasta, setFHasta] = useState(hoy());
+  const [fNro, setFNro] = useState("");
+  const [fUbic, setFUbic] = useState("");
 
   useEffect(() => {
     listarControles(1000).then(setControles).catch(() => setControles([]));
@@ -357,7 +361,14 @@ function ReporteControles() {
     ubicacionesSinControl(meses).then(setPendientes).catch(() => setPendientes([]));
   }, [meses]);
 
-  const cerrados = controles?.filter((c) => c.estado === "cerrado") ?? [];
+  const cerrados = (controles?.filter((c) => c.estado === "cerrado") ?? []).filter((c) => {
+    const fin = (c.cerrado_en ?? c.iniciado_en).slice(0, 10);
+    if (fNro.trim()) return String(c.nro) === fNro.trim();
+    if (fDesde && fin < fDesde) return false;
+    if (fHasta && fin > fHasta) return false;
+    if (fUbic.trim() && !c.ubicacion_nombre.toLowerCase().includes(fUbic.trim().toLowerCase())) return false;
+    return true;
+  });
 
   async function controlar(ubicacionId: string) {
     try {
@@ -370,26 +381,34 @@ function ReporteControles() {
   return (
     <>
       <div className="panel">
-        <TituloImpresion titulo="Controles de inventario realizados" />
+        <TituloImpresion titulo="Inventarios realizados" detalle={`Finalizados del ${fmtFecha(fDesde + "T12:00")} al ${fmtFecha(fHasta + "T12:00")}`} />
         <div className="list-head no-print">
-          <h2>Controles realizados ({cerrados.length})</h2>
+          <h2>Inventarios realizados ({cerrados.length})</h2>
           <div className="actions">
             <button type="button" className="btn" disabled={!cerrados.length}
-              onClick={() => descargarCsv("controles", ["Fecha", "Ubicación", "Esperados", "Encontrados", "Faltantes", "De otra ubicación", "No registrados"],
-                cerrados.map((c) => [fmtFechaHora(c.cerrado_en ?? c.iniciado_en), c.ubicacion_nombre, c.esperados, c.encontrados, c.faltantes, c.sobrantes, c.no_registrados]))}>
+              onClick={() => descargarCsv("inventarios", ["N°", "Inicio", "Finalización", "Ubicación", "Esperados", "Verdes", "Rojos", "Amarillos", "No registrados"],
+                cerrados.map((c) => [c.nro, fmtFechaHora(c.iniciado_en), fmtFechaHora(c.cerrado_en ?? c.iniciado_en), c.ubicacion_nombre, c.esperados, c.encontrados, c.faltantes, c.sobrantes, c.no_registrados]))}>
               Exportar (CSV)</button>
             <button type="button" className="btn" onClick={() => window.print()}>Imprimir / PDF</button>
           </div>
         </div>
-        {controles === null ? <Cargando /> : cerrados.length === 0 ? <p className="note">Todavía no se cerró ningún control. Se hacen desde <Link to="/control">Control</Link>.</p> : (
+        <div className="filters no-print">
+          <label className="field"><span className="hint">Finalizados desde</span><input type="date" value={fDesde} onChange={(e) => setFDesde(e.target.value)} /></label>
+          <label className="field"><span className="hint">hasta</span><input type="date" value={fHasta} onChange={(e) => setFHasta(e.target.value)} /></label>
+          <label className="field"><span className="hint">N° de inventario</span><input type="search" inputMode="numeric" value={fNro} onChange={(e) => setFNro(e.target.value)} /></label>
+          <label className="field q"><span className="hint">Ubicación</span><input type="search" value={fUbic} onChange={(e) => setFUbic(e.target.value)} placeholder="Parte del nombre" /></label>
+        </div>
+        {controles === null ? <Cargando /> : cerrados.length === 0 ? <p className="note">No hay inventarios cerrados con esos filtros. Se hacen desde <Link to="/control">Inventarios</Link>.</p> : (
           <div className="tabla-scroll alto">
             <table className="tabla">
-              <thead><tr><th>Fecha</th><th>Ubicación</th><th className="num">Esperados</th><th className="num">Encontrados</th><th className="num">Faltantes</th><th className="num">Otra ubic.</th><th className="num">No regist.</th></tr></thead>
+              <thead><tr><th className="num">N°</th><th>Inicio</th><th>Finalización</th><th>Ubicación</th><th className="num">Esperados</th><th className="num t-verde">Verdes</th><th className="num t-rojo">Rojos</th><th className="num t-amarillo">Amarillos</th><th className="num">No regist.</th></tr></thead>
               <tbody>
                 {cerrados.map((c) => (
                   <tr key={c.id} className="clic" onClick={() => navegar(`/control/${c.id}`)}>
+                    <td className="num"><Link to={`/control/${c.id}`} onClick={(e) => e.stopPropagation()}>{c.nro}</Link></td>
+                    <td className="nowrap">{fmtFechaHora(c.iniciado_en)}</td>
                     <td className="nowrap">{fmtFechaHora(c.cerrado_en ?? c.iniciado_en)}</td>
-                    <td><Link to={`/control/${c.id}`} onClick={(e) => e.stopPropagation()}>{c.ubicacion_nombre}</Link></td>
+                    <td>{c.ubicacion_nombre}</td>
                     <td className="num">{c.esperados}</td><td className="num">{c.encontrados}</td>
                     <td className="num">{c.faltantes}</td><td className="num">{c.sobrantes}</td><td className="num">{c.no_registrados}</td>
                   </tr>
@@ -402,14 +421,14 @@ function ReporteControles() {
 
       <div className="panel">
         <div className="list-head">
-          <h2>Ubicaciones sin controlar {pendientes ? `(${pendientes.length})` : ""}</h2>
+          <h2>Inventarios pendientes {pendientes ? `(${pendientes.length})` : ""}</h2>
           <select value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Período" className="no-print">
             <option value={6}>en los últimos 6 meses</option>
             <option value={12}>en el último año</option>
             <option value={24}>en los últimos 2 años</option>
           </select>
         </div>
-        <p className="note">Lugares con bienes que no tienen un control cerrado en ese período (los que nunca se controlaron, primero).</p>
+        <p className="note">Lugares con bienes sin inventario cerrado en ese período (los que nunca se inventariaron, primero).</p>
         {pendientes === null ? <Cargando /> : pendientes.length === 0 ? <p className="note">Todas las ubicaciones están al día.</p> : (
           <div className="tabla-scroll alto">
             <table className="tabla">
@@ -419,7 +438,7 @@ function ReporteControles() {
                   <tr key={p.id}>
                     <td>{p.nombre}</td><td>{p.edificio}</td><td className="num">{p.bienes}</td>
                     <td>{p.ultimo_control ? fmtFecha(p.ultimo_control) : "Nunca"}</td>
-                    <td className="no-print">{puedeEditar && <button type="button" className="link" onClick={() => void controlar(p.id)}>Controlar ahora</button>}</td>
+                    <td className="no-print">{puedeEditar && <button type="button" className="link" onClick={() => void controlar(p.id)}>Hacer inventario</button>}</td>
                   </tr>
                 ))}
               </tbody>

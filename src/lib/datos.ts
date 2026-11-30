@@ -365,3 +365,22 @@ export async function guardarCategoria(c: { id?: string; nombre: string; campos:
   if (error) throw error;
   return (data as unknown as { id: string }).id;
 }
+
+// ---------- actualizar características (cambio rápido, como en el sistema anterior) ----------
+
+export interface Caracteristicas {
+  observaciones: string;
+  expediente: string;
+  unidad_ejecutora: string;
+  estado: Estado;
+}
+
+export async function actualizarCaracteristicas(id: string, c: Caracteristicas): Promise<void> {
+  const { error } = await supabase.from("bienes").update({
+    observaciones: c.observaciones.trim(),
+    expediente: c.expediente.trim(),
+    unidad_ejecutora: c.unidad_ejecutora,
+    estado: c.estado,
+  }).eq("id", id);
+  if (error) throw error;
+}

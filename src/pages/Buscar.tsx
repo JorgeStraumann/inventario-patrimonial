@@ -127,6 +127,14 @@ export function Buscar() {
         )}
       </div>
 
+      {puedeEditar && (
+        <div className="accesos">
+          <Link className="btn" to="/remitos/nuevo">Nuevo remito</Link>
+          <Link className="btn" to="/control">Abrir inventario</Link>
+          <Link className="btn" to="/actualizar">Actualizar características</Link>
+        </div>
+      )}
+
       <div className="panel">
         <div className="list-head"><h2>Resumen</h2><Link className="btn" to="/listado">Ver listado</Link></div>
         <div className="stats">

@@ -296,10 +296,23 @@ begin
   select v_control, numero, id, 'sobrante' from public.bienes where numero = 'A00000090009';
   insert into public.control_items (control_id, numero, resultado) values (v_control, 'A00000099999', 'no_registrado');
 
-  r := public.cerrar_control(v_control, true);
+  r := public.cerrar_control(v_control);
   assert (r ->> 'encontrados')::int = 2 and (r ->> 'faltantes')::int = 1 and (r ->> 'sobrantes')::int = 1
      and (r ->> 'no_registrados')::int = 1, 'conteos al cerrar: ' || r::text;
+  assert (r ->> 'nro')::int >= 1, 'el inventario tiene número';
+  -- rojo → nube, marcado y con nota
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'A00000090002')
+    = 'NUBE INVENTARIOS', 'faltante enviado a la nube';
   assert (select detalle_ubicacion from public.bienes where numero = 'A00000090002') = 'NO SE ENCONTRO EN EL LUGAR', 'faltante marcado';
+  assert exists (select 1 from public.movimientos m join public.bienes b on b.id = m.bien_id
+                  where b.numero = 'A00000090002' and m.nota = 'Inventario N° ' || (r ->> 'nro') || ': no se encontró en SALA CONTROL'),
+    'nota del faltante';
+  -- amarillo → a la oficina
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'A00000090009')
+    = 'SALA CONTROL', 'el de otra ubicación pasa a la oficina';
+  assert (select accion from public.control_items where control_id = v_control and numero = 'A00000090009') = 'trasladado', 'acción registrada';
+  assert (select accion from public.control_items where control_id = v_control and numero = 'A00000090002') = 'enviado_a_nube', 'acción registrada';
+  -- verde: se le quita la marca
   assert (select detalle_ubicacion from public.bienes where numero = 'A00000090003') = '', 'encontrado desmarcado';
   assert not exists (select 1 from public.ubicaciones_sin_control(12) where nombre = 'SALA CONTROL'), 'ya controlada';
   begin
@@ -326,7 +339,7 @@ begin
   assert (select count(*) from public.movimientos where remito_id = (r ->> 'id')::uuid and tipo = 'traslado'
           and nota = 'Remito N° ' || (r ->> 'nro') || ' — Mudanza de sala') = 2, 'historial apunta al remito';
   assert (select origen_nombre from public.remito_items i join public.bienes b on b.id = i.bien_id
-          where b.numero = 'A00000090009') = 'NUBE INVENTARIOS', 'guarda el origen';
+          where b.numero = 'A00000090009') = 'SALA CONTROL', 'guarda el origen';
   r2 := public.emitir_remito((select id from public.ubicaciones where nombre = 'SALA CONTROL'),
     array(select id from public.bienes where numero = 'A00000090001'));
   assert (r2 ->> 'nro')::bigint = (r ->> 'nro')::bigint + 1, 'numeración correlativa';

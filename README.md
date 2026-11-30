@@ -12,9 +12,10 @@ App web instalable para identificar los bienes del Parlamento escaneando su etiq
   ubicaciones sin controlar. Todo se exporta a CSV y se imprime o guarda como PDF.
 - **Remitos** (Remitos): se elige el destino, se escanean los bienes que se llevan y se emite; todos quedan trasladados,
   el historial de cada uno apunta al remito y el remito se imprime con firmas de entrega y recepción.
-- **Control de inventario** (Control): se elige una ubicación y se escanea lo que hay; la app muestra encontrados,
-  faltantes, bienes de otra ubicación (con "Trasladar acá") y no registrados. Al cerrar, los faltantes quedan como
-  "NO SE ENCONTRO EN EL LUGAR" y el control queda registrado.
+- **Inventarios**: se abre el inventario de una oficina y se escanea lo que hay. Verde = leído y es de acá; amarillo =
+  está acá pero es de otro lugar; rojo = era de acá y no apareció. Al cerrar, los amarillos pasan a la oficina y los
+  rojos van a NUBE INVENTARIOS marcados "NO SE ENCONTRO EN EL LUGAR". Cada inventario queda numerado.
+- **Actualizar características**: escanear y cambiar rápido observaciones, sol. de gasto, unidad ejecutora o estado.
 - Exportación a planilla CSV para Excel.
 
 Stack: React + TypeScript (Vite) · Supabase (Postgres, Auth, Storage, RLS) · Netlify.
@@ -52,6 +53,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261130000001_importacion_rapida.sql` | Importación hasta 25 veces más rápida (no corta por el límite de 8 s de la API) |
 | `20261201000001_reportes_y_controles.sql` | Reportes (resumen agrupado, movimientos), controles de inventario por ubicación y permisos más rápidos |
 | `20261202000001_remitos.sql` | Remitos: traslado de varios bienes juntos con número correlativo, incidente y observaciones |
+| `20261203000001_inventario_como_easy.sql` | Inventarios numerados; al cerrar, amarillos pasan a la oficina y rojos a NUBE INVENTARIOS |
 
 ### 2. Publicación (Netlify)
 
