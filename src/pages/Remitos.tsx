@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR, useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
-import { BotonConfirmar, Cargando, Etiqueta, SelectorUbicacion, useAviso } from "../components/ui";
+import { BotonConfirmar, Cargando, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso } from "../components/ui";
 import { buscarBienes, nombresDe } from "../lib/datos";
 import { emitirRemito, listarRemitos, obtenerRemito, type FiltrosRemitos, type ItemRemito, type Remito } from "../lib/remitos";
 import { clavesCandidatas } from "../lib/numero";
@@ -113,6 +113,7 @@ export function NuevoRemito() {
   const avisar = useAviso();
   const conFoco = useConFoco();
   const [destino, setDestino] = useState("");
+  const [edifDestino, setEdifDestino] = useState("");
   const [fecha, setFecha] = useState(hoy());
   const [incidente, setIncidente] = useState("");
   const [observaciones, setObservaciones] = useState("");
@@ -196,7 +197,8 @@ export function NuevoRemito() {
         <div className="grid2">
           <div className="field">
             <label htmlFor="rm-destino">Ubicación de destino *</label>
-            <SelectorUbicacion id="rm-destino" valor={destino} onCambio={setDestino} />
+            <SelectorEdificio valor={edifDestino} onCambio={setEdifDestino} todos="Cualquier edificio" />
+            <SelectorUbicacion id="rm-destino" valor={destino} onCambio={setDestino} edificio={edifDestino} />
           </div>
           <div className="field">
             <label htmlFor="rm-fecha">Fecha</label>

@@ -317,3 +317,18 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .im-gris { border-left-color: var(--muted); }
 @media print { .im { border: 1px solid #999; border-left-width: 6px; background: none; } }
 .accesos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } @media (max-width: 520px) { .accesos { grid-template-columns: minmax(0, 1fr); } }
+.chips-edificios { display: flex; gap: 6px; flex-wrap: wrap; }
+.asignar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
+@media (max-width: 620px) { .asignar { grid-template-columns: minmax(0, 1fr); } }
+.ubicacion { grid-template-columns: auto minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.4fr) auto auto; }
+@media (max-width: 620px) { .ubicacion { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); } .ubicacion > input[type="text"]:nth-of-type(1) { grid-column: 2 / -1; } }
+@media (max-width: 620px) { .ubicacion > input:first-child { grid-column: auto; } .ubicacion > input:nth-child(2) { grid-column: 2 / -1; } }
+@media (max-width: 620px) {
+  .ubicacion { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr); row-gap: 6px; }
+  .ubicacion > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .ubicacion > :nth-child(2) { grid-column: 2 / 4; grid-row: 1; }
+  .ubicacion > :nth-child(3) { grid-column: 2; grid-row: 2; }
+  .ubicacion > :nth-child(4) { grid-column: 3; grid-row: 2; }
+  .ubicacion > :nth-child(5) { grid-column: 2; grid-row: 3; }
+  .ubicacion > :nth-child(6) { grid-column: 3; grid-row: 3; }
+}

@@ -151,14 +151,54 @@ export function useAviso(): (msg: string) => void {
 }
 
 // Sucursales del sistema anterior.
-export const EDIFICIOS = ["Palacio Legislativo", "Anexo Palacio Legislativo", "CAIF", "Casa Escobar", "Casa Soler", "Lenguas", "Talleres Hocquart"];
+export const EDIFICIOS = ["Palacio Legislativo", "Anexo Palacio Legislativo"];
+
+/** Valor del filtro de edificio para las ubicaciones que todavía no tienen edificio asignado. */
+export const SIN_EDIFICIO = "__sin__";
+
+/** Edificios (sucursales) que hay en la lista de ubicaciones, con cuántas ubicaciones tiene cada uno. */
+export function useEdificios(): { nombre: string; ubicaciones: number }[] {
+  const { ubicaciones } = useSesion();
+  return useMemo(() => {
+    const m = new Map<string, number>();
+    for (const u of ubicaciones) if (u.activa && !u.virtual && u.edificio) m.set(u.edificio, (m.get(u.edificio) ?? 0) + 1);
+    return [...m.entries()].map(([nombre, n]) => ({ nombre, ubicaciones: n }))
+      .sort((a, b) => b.ubicaciones - a.ubicaciones || a.nombre.localeCompare(b.nombre, "es"));
+  }, [ubicaciones]);
+}
+
+/** ¿La ubicación pertenece al edificio elegido en un filtro ("" = todos)? */
+export function enEdificio(u: { edificio: string }, filtro: string | undefined): boolean {
+  if (!filtro) return true;
+  return filtro === SIN_EDIFICIO ? !u.edificio : u.edificio === filtro;
+}
+
+export function SelectorEdificio({ id, valor, onCambio, todos = "Todos los edificios" }: {
+  id?: string;
+  valor: string;
+  onCambio: (edificio: string) => void;
+  todos?: string;
+}) {
+  const edificios = useEdificios();
+  const { ubicaciones } = useSesion();
+  const sinEdificio = ubicaciones.filter((u) => u.activa && !u.virtual && !u.edificio).length;
+  return (
+    <select id={id} value={valor} onChange={(e) => onCambio(e.target.value)} aria-label="Edificio">
+      <option value="">{todos}</option>
+      {edificios.map((e) => <option key={e.nombre} value={e.nombre}>{e.nombre} ({e.ubicaciones})</option>)}
+      {sinEdificio > 0 && <option value={SIN_EDIFICIO}>Sin edificio asignado ({sinEdificio})</option>}
+    </select>
+  );
+}
 export const PISOS = ["Subsuelo", "Planta baja", "Entrepiso", "1er piso", "2do piso", "3er piso", "4to piso", "5to piso"];
 
 export function ListasSugeridas() {
   const { ubicaciones } = useSesion();
   return (
     <>
-      <datalist id="dl-edif">{EDIFICIOS.map((e) => <option key={e} value={e} />)}</datalist>
+      <datalist id="dl-edif">
+        {[...new Set([...EDIFICIOS, ...ubicaciones.map((u) => u.edificio).filter(Boolean)])].sort().map((e) => <option key={e} value={e} />)}
+      </datalist>
       <datalist id="dl-piso">{PISOS.map((p) => <option key={p} value={p} />)}</datalist>
       <datalist id="dl-ubicaciones">
         {ubicaciones.filter((u) => u.activa).map((u) => <option key={u.id} value={u.nombre} />)}
@@ -171,19 +211,29 @@ export function ListasSugeridas() {
  * Campo de ubicación con la lista de lugares como sugerencias. Si se escribe un nombre que no
  * existe, avisa que se va a crear (lo crea quien guarda, con `resolverUbicacion`).
  */
-export function SelectorUbicacion({ id, valor, onCambio, autoFocus }: {
+export function SelectorUbicacion({ id, valor, onCambio, autoFocus, edificio }: {
   id: string;
   valor: string;
   onCambio: (nombre: string) => void;
   autoFocus?: boolean;
+  /** Si se indica, solo sugiere las ubicaciones de ese edificio. */
+  edificio?: string;
 }) {
   const { ubicaciones } = useSesion();
   const t = valor.trim().toLowerCase();
   const encontrada = t ? ubicaciones.find((u) => u.nombre.toLowerCase() === t) : undefined;
+  const lista = edificio ? `${id}-dl` : "dl-ubicaciones";
   return (
     <>
-      <input id={id} type="text" list="dl-ubicaciones" value={valor} autoFocus={autoFocus} autoComplete="off"
-        placeholder="Escribí para buscar: despacho, sala, depósito…" onChange={(e) => onCambio(e.target.value)} />
+      <input id={id} type="text" list={lista} value={valor} autoFocus={autoFocus} autoComplete="off"
+        placeholder={edificio ? "Escribí para buscar en ese edificio…" : "Escribí para buscar: despacho, sala, depósito…"}
+        onChange={(e) => onCambio(e.target.value)} />
+      {edificio && (
+        <datalist id={lista}>
+          {ubicaciones.filter((u) => u.activa && enEdificio(u, edificio)).map((u) => <option key={u.id} value={u.nombre} />)}
+        </datalist>
+      )}
+      {encontrada && edificio && !enEdificio(encontrada, edificio) && <span className="hint aviso">Esta ubicación es de otro edificio.</span>}
       {t && !encontrada && <span className="hint aviso">No existe en la lista: al guardar se crea «{valor.trim()}».</span>}
       {encontrada && (encontrada.piso || encontrada.edificio) && (
         <span className="hint">{[encontrada.piso, encontrada.edificio].filter(Boolean).join(" · ")}</span>

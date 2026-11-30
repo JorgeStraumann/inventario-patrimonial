@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
-import { Cargando, Etiqueta, SelectorUbicacion, useAviso } from "../components/ui";
+import { Cargando, enEdificio, Etiqueta, SelectorEdificio, SelectorUbicacion, SIN_EDIFICIO, useAviso } from "../components/ui";
 import { FILTROS_VACIOS, todosLosBienes } from "../lib/datos";
 import { DIMENSIONES, iniciarControl, listarControles, reporteAgrupado, reporteMovimientos, ubicacionesSinControl,
   type Control, type Dimension, type FilaAgrupada, type FilaMovimiento, type FiltrosReporte, type UbicacionSinControl } from "../lib/reportes";
@@ -87,7 +87,7 @@ function Resumen() {
       case "situacion": if (!r.clave) return null; p.set("situacion", r.clave); break;
       case "ubicacion": p.set("ubicacion", r.clave || "pendientes"); break;
       case "mes": { const m = rangoMes(r.clave); p.set("desde", m.desde); p.set("hasta", m.hasta); break; }
-      case "edificio": return null;
+      case "edificio": p.set("edificio", r.clave || SIN_EDIFICIO); break;
     }
     return `/listado?${p.toString()}`;
   };
@@ -116,6 +116,7 @@ function Resumen() {
             {DIMENSIONES.map((d) => <option key={d.valor} value={d.valor}>{d.titulo}</option>)}
           </select>
         </label>
+        <SelectorEdificio valor={f.edificio ?? ""} onCambio={(e) => set("edificio", e)} />
         <select value={f.unidad ?? ""} onChange={(e) => set("unidad", e.target.value)} aria-label="Unidad ejecutora">
           <option value="">Todas las unidades</option>
           {Object.entries(UNIDADES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
@@ -174,6 +175,7 @@ function Resumen() {
 
 function descripcionFiltros(f: FiltrosReporte, organismos: { codigo: string; nombre: string }[], categorias: { id: string; nombre: string }[]): string {
   const partes: string[] = [];
+  if (f.edificio) partes.push(`Edificio: ${f.edificio === SIN_EDIFICIO ? "sin asignar" : f.edificio}`);
   if (f.unidad) partes.push(`Unidad: ${nombreUnidad(f.unidad)}`);
   if (f.organismo) partes.push(`Organismo: ${organismos.find((o) => o.codigo === f.organismo)?.nombre ?? f.organismo}`);
   if (f.categoria) partes.push(`Categoría: ${categorias.find((c) => c.id === f.categoria)?.nombre ?? ""}`);
@@ -271,6 +273,7 @@ function Planilla() {
   const { ubicaciones, categorias } = useSesion();
   const avisar = useAviso();
   const [ubic, setUbic] = useState("");
+  const [edif, setEdif] = useState("");
   const [bienes, setBienes] = useState<BienFila[] | null>(null);
   const [cargando, setCargando] = useState(false);
   const u = ubicaciones.find((x) => x.nombre.toLowerCase() === ubic.trim().toLowerCase());
@@ -308,9 +311,11 @@ function Planilla() {
           <button type="button" className="btn" disabled={!ordenados.length} onClick={() => window.print()}>Imprimir / PDF</button>
         </div>
       </div>
+      <div className="grid2 no-print">
+        <div className="field"><label htmlFor="pl-edif">Edificio</label><SelectorEdificio id="pl-edif" valor={edif} onCambio={setEdif} /></div>
+        <div className="field"><label htmlFor="pl-ubic">Ubicación</label><SelectorUbicacion id="pl-ubic" valor={ubic} onCambio={setUbic} edificio={edif} /></div>
+      </div>
       <div className="field no-print">
-        <label htmlFor="pl-ubic">Ubicación</label>
-        <SelectorUbicacion id="pl-ubic" valor={ubic} onCambio={setUbic} />
         <span className="hint">Lista para imprimir y recorrer el lugar tildando lo que está. Para hacerlo con el lector, usá <Link to="/control">Inventarios</Link>.</span>
       </div>
       {cargando ? <Cargando /> : bienes && (
@@ -352,6 +357,9 @@ function ReporteControles() {
   const [fHasta, setFHasta] = useState(hoy());
   const [fNro, setFNro] = useState("");
   const [fUbic, setFUbic] = useState("");
+  const [fEdif, setFEdif] = useState("");
+  const { ubicaciones } = useSesion();
+  const edificioDe = (ubicacionId: string) => ubicaciones.find((u) => u.id === ubicacionId) ?? { edificio: "" };
 
   useEffect(() => {
     listarControles(1000).then(setControles).catch(() => setControles([]));
@@ -367,8 +375,9 @@ function ReporteControles() {
     if (fDesde && fin < fDesde) return false;
     if (fHasta && fin > fHasta) return false;
     if (fUbic.trim() && !c.ubicacion_nombre.toLowerCase().includes(fUbic.trim().toLowerCase())) return false;
-    return true;
+    return enEdificio(edificioDe(c.ubicacion_id), fEdif);
   });
+  const pendientesFiltrados = pendientes?.filter((p) => enEdificio(p, fEdif)) ?? null;
 
   async function controlar(ubicacionId: string) {
     try {
@@ -396,6 +405,7 @@ function ReporteControles() {
           <label className="field"><span className="hint">Finalizados desde</span><input type="date" value={fDesde} onChange={(e) => setFDesde(e.target.value)} /></label>
           <label className="field"><span className="hint">hasta</span><input type="date" value={fHasta} onChange={(e) => setFHasta(e.target.value)} /></label>
           <label className="field"><span className="hint">N° de inventario</span><input type="search" inputMode="numeric" value={fNro} onChange={(e) => setFNro(e.target.value)} /></label>
+          <label className="field"><span className="hint">Edificio</span><SelectorEdificio valor={fEdif} onCambio={setFEdif} /></label>
           <label className="field q"><span className="hint">Ubicación</span><input type="search" value={fUbic} onChange={(e) => setFUbic(e.target.value)} placeholder="Parte del nombre" /></label>
         </div>
         {controles === null ? <Cargando /> : cerrados.length === 0 ? <p className="note">No hay inventarios cerrados con esos filtros. Se hacen desde <Link to="/control">Inventarios</Link>.</p> : (
@@ -421,7 +431,7 @@ function ReporteControles() {
 
       <div className="panel">
         <div className="list-head">
-          <h2>Inventarios pendientes {pendientes ? `(${pendientes.length})` : ""}</h2>
+          <h2>Inventarios pendientes {pendientesFiltrados ? `(${pendientesFiltrados.length})` : ""}{fEdif ? ` · ${fEdif === SIN_EDIFICIO ? "sin edificio" : fEdif}` : ""}</h2>
           <select value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Período" className="no-print">
             <option value={6}>en los últimos 6 meses</option>
             <option value={12}>en el último año</option>
@@ -429,12 +439,12 @@ function ReporteControles() {
           </select>
         </div>
         <p className="note">Lugares con bienes sin inventario cerrado en ese período (los que nunca se inventariaron, primero).</p>
-        {pendientes === null ? <Cargando /> : pendientes.length === 0 ? <p className="note">Todas las ubicaciones están al día.</p> : (
+        {pendientesFiltrados === null ? <Cargando /> : pendientesFiltrados.length === 0 ? <p className="note">Todas las ubicaciones están al día.</p> : (
           <div className="tabla-scroll alto">
             <table className="tabla">
               <thead><tr><th>Ubicación</th><th>Sucursal</th><th className="num">Bienes</th><th>Último control</th><th className="no-print" /></tr></thead>
               <tbody>
-                {pendientes.map((p) => (
+                {pendientesFiltrados.map((p) => (
                   <tr key={p.id}>
                     <td>{p.nombre}</td><td>{p.edificio}</td><td className="num">{p.bienes}</td>
                     <td>{p.ultimo_control ? fmtFecha(p.ultimo_control) : "Nunca"}</td>

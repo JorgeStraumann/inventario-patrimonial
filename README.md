@@ -54,6 +54,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261201000001_reportes_y_controles.sql` | Reportes (resumen agrupado, movimientos), controles de inventario por ubicación y permisos más rápidos |
 | `20261202000001_remitos.sql` | Remitos: traslado de varios bienes juntos con número correlativo, incidente y observaciones |
 | `20261203000001_inventario_como_easy.sql` | Inventarios numerados; al cerrar, amarillos pasan a la oficina y rojos a NUBE INVENTARIOS |
+| `20261204000001_filtro_edificio.sql` | Filtro por edificio (Palacio, Anexo...) en el reporte agrupado |
 
 ### 2. Publicación (Netlify)
 

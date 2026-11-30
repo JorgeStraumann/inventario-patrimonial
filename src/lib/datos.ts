@@ -49,6 +49,14 @@ export async function actualizarUbicacion(id: string, cambios: Partial<Omit<Ubic
   if (error) throw error;
 }
 
+/** Mismo cambio a varias ubicaciones (de a 100 por pedido, para no pasar el largo de la URL). */
+export async function actualizarUbicaciones(ids: string[], cambios: Partial<Omit<Ubicacion, "id">>): Promise<void> {
+  for (let i = 0; i < ids.length; i += 100) {
+    const { error } = await supabase.from("ubicaciones").update(cambios).in("id", ids.slice(i, i + 100));
+    if (error) throw error;
+  }
+}
+
 /** Marcas ya cargadas, para sugerirlas. */
 export async function cargarMarcas(): Promise<string[]> {
   const { data, error } = await supabase.from("marcas_usadas").select("marca").order("marca").limit(2000)
@@ -103,6 +111,8 @@ export interface FiltrosListado {
   /** Fechas de registro en la app (YYYY-MM-DD), inclusive. */
   desde?: string;
   hasta?: string;
+  /** Edificio (sucursal) de la ubicación; "__sin__" = ubicaciones sin edificio. */
+  edificio?: string;
 }
 
 export const FILTROS_VACIOS: FiltrosListado = { texto: "", organismo: "", categoria: "", estado: "", ubicacion: "", unidad: "", situacion: "" };
@@ -122,7 +132,10 @@ function escaparLike(s: string): string {
 const UUID = /^[0-9a-f-]{36}$/i;
 
 export async function listarBienes(f: FiltrosListado, desde: number, cantidad: number, virtuales: string[] = []): Promise<{ filas: BienFila[]; total: number }> {
-  let q = supabase.from("bienes").select(COLUMNAS_BIEN, { count: "exact" });
+  // Con filtro de edificio, la ubicación se une con !inner para poder filtrar por su edificio.
+  const columnas = f.edificio ? COLUMNAS_BIEN.replace("ubicacion:ubicaciones(", "ubicacion:ubicaciones!inner(") : COLUMNAS_BIEN;
+  let q = supabase.from("bienes").select(columnas, { count: "exact" });
+  if (f.edificio) q = q.eq("ubicacion.edificio", f.edificio === "__sin__" ? "" : f.edificio);
   if (f.ubicacion === "pendientes") {
     const ids = virtuales.filter((v) => UUID.test(v));
     q = ids.length ? q.or(`ubicacion_id.is.null,ubicacion_id.in.(${ids.join(",")})`) : q.is("ubicacion_id", null);

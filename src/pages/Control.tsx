@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR, useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
-import { BotonConfirmar, Cargando, Etiqueta, SelectorUbicacion, useAviso } from "../components/ui";
+import { BotonConfirmar, Cargando, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso } from "../components/ui";
 import { buscarBienes, FILTROS_VACIOS, nombresDe, todosLosBienes, trasladarBien } from "../lib/datos";
 import { borrarControl, cerrarControl, iniciarControl, listarControles, obtenerControl, quitarItem, registrarItem,
   type Control as TControl, type ItemControl, type OpcionesCierre } from "../lib/reportes";
@@ -21,6 +21,7 @@ export function Controles() {
   const avisar = useAviso();
   const [lista, setLista] = useState<TControl[] | null>(null);
   const [ubic, setUbic] = useState("");
+  const [edif, setEdif] = useState("");
   const [iniciando, setIniciando] = useState(false);
 
   useEffect(() => {
@@ -56,9 +57,15 @@ export function Controles() {
           <h2>Inventario de una oficina</h2>
           <p>Elegí la oficina y escaneá todo lo que hay. Verde: es de acá. Amarillo: es de otro lugar (al cerrar pasa a esta oficina).
             Rojo: era de acá y no apareció (al cerrar va a NUBE INVENTARIOS).</p>
-          <div className="field">
-            <label htmlFor="ctl-ubic">Ubicación a controlar</label>
-            <SelectorUbicacion id="ctl-ubic" valor={ubic} onCambio={setUbic} />
+          <div className="grid2">
+            <div className="field">
+              <label htmlFor="ctl-edif">Edificio</label>
+              <SelectorEdificio id="ctl-edif" valor={edif} onCambio={setEdif} />
+            </div>
+            <div className="field">
+              <label htmlFor="ctl-ubic">Oficina / ubicación</label>
+              <SelectorUbicacion id="ctl-ubic" valor={ubic} onCambio={setUbic} edificio={edif} />
+            </div>
           </div>
           <button type="submit" className="btn primary big" disabled={iniciando || !ubic.trim()}>
             {iniciando ? "Abriendo…" : "Abrir inventario"}

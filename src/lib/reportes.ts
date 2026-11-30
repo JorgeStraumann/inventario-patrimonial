@@ -23,7 +23,7 @@ export interface FilaAgrupada {
   cantidad: number;
 }
 
-export type FiltrosReporte = Partial<Pick<FiltrosListado, "organismo" | "unidad" | "categoria" | "estado" | "situacion" | "ubicacion" | "desde" | "hasta">>;
+export type FiltrosReporte = Partial<Pick<FiltrosListado, "organismo" | "unidad" | "categoria" | "estado" | "situacion" | "ubicacion" | "desde" | "hasta" | "edificio">>;
 
 export async function reporteAgrupado(dimension: Dimension, filtros: FiltrosReporte): Promise<FilaAgrupada[]> {
   const limpio = Object.fromEntries(Object.entries(filtros).filter(([, v]) => !!v));

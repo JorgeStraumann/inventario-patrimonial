@@ -284,6 +284,10 @@ begin
   assert (select sum(cantidad) from public.reporte_agrupado('organismo', '{"ubicacion": "pendientes"}')) =
          (select count(*) from public.bienes b left join public.ubicaciones u on u.id = b.ubicacion_id
            where b.ubicacion_id is null or u.virtual), 'reporte de sin ubicar';
+  update public.ubicaciones set edificio = 'Anexo Palacio Legislativo' where nombre = 'SALA CONTROL';
+  assert (select sum(cantidad) from public.reporte_agrupado('ubicacion', '{"edificio": "Anexo Palacio Legislativo"}')) = 3, 'filtro por edificio';
+  assert not exists (select 1 from public.reporte_agrupado('ubicacion', '{"edificio": "__sin__"}') where etiqueta = 'SALA CONTROL'),
+    'sin edificio excluye las que tienen';
   assert (select count(*) from public.reporte_agrupado('mes', jsonb_build_object('desde', current_date::text, 'hasta', current_date::text))) >= 1,
     'reporte por mes de registro';
   assert (select count(*) from public.reporte_movimientos(current_date - 1, current_date)) > 0, 'reporte de movimientos';
