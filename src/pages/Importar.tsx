@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useSesion } from "../hooks/sesion";
 import { importarLote, type ModoImportacion, type ResultadoLote } from "../lib/datos";
-import { FormatoNoReconocido, leerHoja, type HojaLeida } from "../lib/importar";
+import { FormatoNoReconocido, leerHoja, type FilaImportacion, type HojaLeida } from "../lib/importar";
 import { mensajeError } from "../lib/supabase";
 import { nombreUnidad } from "../lib/tipos";
 
@@ -14,7 +14,39 @@ const MODOS: { valor: ModoImportacion; titulo: string; detalle: string }[] = [
 ];
 
 // Tandas chicas: cada una corre en la base en ~1 segundo, lejos del límite de tiempo de la API.
-const TAMANO_LOTE = 200;
+const TAMANO_LOTE = 100;
+const LOTE_MINIMO = 5;
+
+/** La base cortó la consulta por tiempo (límite de la API de Supabase). */
+function esTiempoAgotado(e: unknown): boolean {
+  const o = typeof e === "object" && e !== null ? (e as { code?: unknown; message?: unknown }) : {};
+  return o.code === "57014" || /statement timeout/i.test(String(o.message ?? ""));
+}
+
+/**
+ * Envía una tanda. Si la base la corta por tiempo, la parte al medio y reintenta cada mitad
+ * (cada tanda es atómica: si falla, no queda nada a medias). Un corte de red se reintenta una vez.
+ */
+async function enviarLote(lote: FilaImportacion[], modo: ModoImportacion): Promise<ResultadoLote> {
+  try {
+    return await importarLote(lote, modo);
+  } catch (e) {
+    if (esTiempoAgotado(e) && lote.length > LOTE_MINIMO) {
+      const mitad = Math.ceil(lote.length / 2);
+      const a = await enviarLote(lote.slice(0, mitad), modo);
+      const b = await enviarLote(lote.slice(mitad), modo);
+      return {
+        insertados: a.insertados + b.insertados,
+        actualizados: a.actualizados + b.actualizados,
+        omitidos: a.omitidos + b.omitidos,
+        errores: [...a.errores, ...b.errores],
+      };
+    }
+    if (esTiempoAgotado(e)) throw e;
+    await new Promise((res) => setTimeout(res, 2000));
+    return importarLote(lote, modo);
+  }
+}
 
 type Estado =
   | { paso: "elegir" }
@@ -73,14 +105,7 @@ export function Importar() {
       }
       const lote = hoja.filas.slice(i, i + TAMANO_LOTE);
       try {
-        let r: ResultadoLote;
-        try {
-          r = await importarLote(lote, modo);
-        } catch {
-          // Un corte de red momentáneo: se reintenta una vez.
-          await new Promise((res) => setTimeout(res, 2000));
-          r = await importarLote(lote, modo);
-        }
+        const r = await enviarLote(lote, modo);
         total.insertados += r.insertados;
         total.actualizados += r.actualizados;
         total.omitidos += r.omitidos;

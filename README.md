@@ -41,6 +41,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261127000001_esquema_inicial.sql` | Tablas, roles, fotos, historial |
 | `20261128000001_datos_easy_management.sql` | Formatos de número del sistema anterior (11 y 15 dígitos, PA), marca/modelo/serie, lista de ubicaciones, importador |
 | `20261129000001_unidad_ejecutora_y_situacion.sql` | Unidad ejecutora propia, situación ("No se encontró en el lugar"...), sucursal, importador con modo "completar" |
+| `20261130000001_importacion_rapida.sql` | Importación hasta 25 veces más rápida (no corta por el límite de 8 s de la API) |
 
 ### 2. Publicación (Netlify)
 

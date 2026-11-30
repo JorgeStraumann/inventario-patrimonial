@@ -31,6 +31,9 @@ export function mensajeError(e: unknown): string {
   if (/Email logins are disabled/i.test(msg)) {
     return "El ingreso con email está apagado en Supabase. En Authentication → Sign In / Providers → Email, encendé \"Enable Email provider\" (lo que va apagado es solo \"Allow new users to sign up\").";
   }
+  if (code === "57014" || /statement timeout/i.test(msg)) {
+    return "La base tardó demasiado en responder. Probá de nuevo en un momento.";
+  }
   if (/rate limit|too many/i.test(msg)) return "Demasiados intentos seguidos. Esperá unos minutos y probá de nuevo.";
   // Mensajes propios de la base (triggers y funciones) ya vienen en español.
   if (/[áéíóúñ]|No (tenés|existe|podés)|Falta|letra/i.test(msg)) return msg;
