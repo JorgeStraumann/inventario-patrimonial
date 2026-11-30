@@ -306,3 +306,64 @@ export function SelectorUbicacion({ id, valor, onCambio, autoFocus, edificio, ex
     </div>
   );
 }
+
+/**
+ * Confirmación deslizando: hay que arrastrar el círculo hasta el final de la barra.
+ * Si se suelta antes, vuelve al inicio. Con teclado: flechas → / ←.
+ */
+export function DeslizarParaConfirmar({ texto, onConfirm, disabled }: { texto: string; onConfirm: () => void; disabled?: boolean }) {
+  const pista = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState(0);
+  const [arrastrando, setArrastrando] = useState(false);
+  const inicio = useRef<{ puntero: number; x: number } | null>(null);
+  const MANIJA = 56;
+
+  const maximo = () => Math.max(1, (pista.current?.clientWidth ?? 300) - MANIJA - 8);
+  const confirmar = () => {
+    setX(maximo());
+    navigator.vibrate?.(60);
+    window.setTimeout(onConfirm, 150);
+  };
+  const soltar = () => {
+    setArrastrando(false);
+    inicio.current = null;
+    if (x >= maximo() * 0.92) confirmar();
+    else setX(0);
+  };
+  const pct = Math.min(1, x / maximo());
+
+  return (
+    <div ref={pista} className={disabled ? "deslizar deshabilitado" : "deslizar"} aria-disabled={disabled}>
+      <div className="deslizar-relleno" style={{ width: `${x + MANIJA}px`, transition: arrastrando ? "none" : undefined }} />
+      <span className="deslizar-texto" style={{ opacity: 1 - pct }}>{texto}</span>
+      <button type="button" className="deslizar-manija" disabled={disabled} aria-label={`${texto} (deslizá hacia la derecha)`}
+        style={{ transform: `translateX(${x}px)`, transition: arrastrando ? "none" : undefined }}
+        onPointerDown={(e) => {
+          if (disabled) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          inicio.current = { puntero: e.clientX, x };
+          setArrastrando(true);
+        }}
+        onPointerMove={(e) => {
+          if (!inicio.current) return;
+          setX(Math.min(maximo(), Math.max(0, inicio.current.x + e.clientX - inicio.current.puntero)));
+        }}
+        onPointerUp={soltar}
+        onPointerCancel={() => { setArrastrando(false); inicio.current = null; setX(0); }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === "ArrowRight") {
+            e.preventDefault();
+            const n = Math.min(maximo(), x + maximo() / 5);
+            if (n >= maximo()) confirmar();
+            else setX(n);
+          } else if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            setX(Math.max(0, x - maximo() / 5));
+          }
+        }}>
+        →
+      </button>
+    </div>
+  );
+}

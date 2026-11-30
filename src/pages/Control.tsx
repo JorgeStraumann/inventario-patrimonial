@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { EVENTO_LECTOR, useConFoco } from "../hooks/useLectorTeclado";
 import { Escaner } from "../components/Escaner";
-import { BotonConfirmar, Cargando, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso, useUrlsFotos } from "../components/ui";
+import { BotonConfirmar, Cargando, DeslizarParaConfirmar, Etiqueta, SelectorEdificio, SelectorUbicacion, useAviso, useUrlsFotos } from "../components/ui";
 import { actualizarDatosRapidos, buscarBienes, FILTROS_VACIOS, nombresDe, obtenerBien, subirFoto, todosLosBienes, trasladarBien,
   type DatosRapidos } from "../lib/datos";
 import { borrarControl, cerrarControl, iniciarControl, listarControles, obtenerControl, quitarItem, registrarItem,
@@ -482,11 +482,11 @@ export function ControlDetalle() {
               <li className="t-amarillo">{cuenta.amarillo} amarillos{opciones.trasladarSobrantes ? ` → pasan a ${control.ubicacion_nombre}` : " (quedan donde están registrados)"}</li>
               <li className="t-rojo">{cuenta.gris} sin leer → quedan en rojo{opciones.faltantesANube ? " y se envían a NUBE INVENTARIOS" : ""}{opciones.marcarSituacion ? ", marcados \"No se encontró en el lugar\"" : ""}</li>
             </ul>
-            <p className="note">Después de cerrar ya no se puede seguir escaneando en este inventario.</p>
+            <p className="note">Después de cerrar ya no se puede seguir escaneando en este inventario. Para confirmar, arrastrá el círculo hasta el final.</p>
             <div className="modal-botones">
               <button type="button" className="btn" autoFocus onClick={() => setConfirmando(false)}>Cancelar</button>
-              <button type="button" className="btn primary" disabled={cerrando} onClick={() => { setConfirmando(false); void cerrar(); }}>Sí, cerrar inventario</button>
             </div>
+            <DeslizarParaConfirmar texto="Deslizá para cerrar" disabled={cerrando} onConfirm={() => { setConfirmando(false); void cerrar(); }} />
           </div>
         </div>
       )}

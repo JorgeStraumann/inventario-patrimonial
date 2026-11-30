@@ -362,3 +362,14 @@ details summary { cursor: pointer; font-weight: 600; color: var(--accent); }
 .im.clic:hover { filter: brightness(0.97); }
 .im-chip { display: inline-block; font-size: 0.8rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; border-left-width: 0; }
 .toast { bottom: auto; top: calc(12px + env(safe-area-inset-top, 0px)); z-index: 70; }
+
+/* Deslizar para confirmar */
+.deslizar { position: relative; height: 64px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
+.deslizar-relleno { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--accent) 30%, var(--surface)); transition: width 0.25s ease; }
+.deslizar-texto { position: absolute; inset: 0; display: grid; place-items: center; padding-left: 48px; font-weight: 700; color: var(--accent); pointer-events: none; letter-spacing: 0.02em; }
+.deslizar-manija { position: absolute; top: 4px; left: 4px; width: 56px; height: 54px; border-radius: 999px; border: 0; background: var(--accent); color: var(--accent-ink);
+  font-size: 1.5rem; font-weight: 800; cursor: grab; touch-action: none; transition: transform 0.25s ease; box-shadow: var(--shadow); }
+.deslizar-manija:active { cursor: grabbing; }
+.deslizar.deshabilitado { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .deslizar-manija, .deslizar-relleno { transition: none; } }
+.modal-botones .btn { flex: 1; }
