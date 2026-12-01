@@ -6,11 +6,14 @@ import { listarBienes, todosLosBienes, type FiltrosListado } from "../lib/datos"
 import { armarCsv } from "../lib/csv";
 import { mostrarAtributo, parsearAtributos } from "../lib/campos";
 import { mensajeError } from "../lib/supabase";
+import { pdfListado } from "../lib/pdfReportes";
 import { ESTADOS, SITUACIONES, UNIDADES, nombreUnidad, type BienFila } from "../lib/tipos";
 
 const SIN_UBICAR = "Sin ubicar (nube o sin lugar)";
 
 const POR_PAGINA = 50;
+/** Más que esto no entra razonablemente en un PDF (serían cientos de páginas). */
+const MAX_PDF = 3000;
 
 export function Listado() {
   const { organismos, categorias, ubicaciones, puedeEditar } = useSesion();
@@ -41,6 +44,7 @@ export function Listado() {
   const [error, setError] = useState<string | null>(null);
   const [masCargando, setMasCargando] = useState(false);
   const [exportando, setExportando] = useState(false);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
   const claveFiltros = JSON.stringify(filtros) + virtuales.length;
 
   function cambiarUbicacion(x: string) {
@@ -118,7 +122,7 @@ export function Listado() {
   async function exportar() {
     setExportando(true);
     try {
-      const todos = await todosLosBienes();
+      const todos = await todosLosBienes(filtros, virtuales);
       // Una columna por cada campo propio de las categorías.
       const camposExtra = categorias.flatMap((c) => c.campos.map((campo) => ({ cat: c.id, campo })));
       const etiquetasExtra = [...new Set(camposExtra.map((x) => x.campo.etiqueta))];
@@ -151,6 +155,42 @@ export function Listado() {
     }
   }
 
+  // PDF de lo que se está viendo (ej. todo lo de una oficina), con los filtros aplicados.
+  async function descargarPdf() {
+    if (total > MAX_PDF) {
+      avisar(`Son ${total.toLocaleString("es-UY")} bienes: el PDF admite hasta ${MAX_PDF.toLocaleString("es-UY")}. Elegí una ubicación u otro filtro.`);
+      return;
+    }
+    setGenerandoPdf(true);
+    try {
+      const todos = await todosLosBienes(filtros, virtuales);
+      const u = ubicaciones.find((x) => x.id === filtros.ubicacion);
+      const titulo = u ? `Bienes en ${u.nombre}` : filtros.ubicacion === "pendientes" ? "Bienes sin ubicar" : "Listado de bienes";
+      const lineas = [
+        u ? [u.piso, u.edificio].filter(Boolean).join(" · ") : "",
+        [
+          !u && filtros.edificio ? `Edificio: ${filtros.edificio}` : "",
+          filtros.organismo ? `Organismo: ${organismos.find((o) => o.codigo === filtros.organismo)?.nombre ?? filtros.organismo}` : "",
+          filtros.unidad ? `Unidad: ${nombreUnidad(filtros.unidad)}` : "",
+          filtros.categoria ? `Categoría: ${categorias.find((c) => c.id === filtros.categoria)?.nombre ?? ""}` : "",
+          filtros.estado ? `Estado: ${ESTADOS[filtros.estado as keyof typeof ESTADOS] ?? filtros.estado}` : "",
+          filtros.situacion ? `Situación: ${filtros.situacion}` : "",
+          filtros.texto ? `Búsqueda: "${filtros.texto}"` : "",
+          filtros.desde || filtros.hasta ? `Registrados ${filtros.desde ? `desde ${filtros.desde}` : ""} ${filtros.hasta ? `hasta ${filtros.hasta}` : ""}`.trim() : "",
+        ].filter(Boolean).join(" · "),
+      ].filter(Boolean);
+      const cat = new Map(categorias.map((c) => [c.id, c.nombre]));
+      const ordenados = [...todos].sort((a, b) =>
+        (u ? 0 : (a.ubicacion?.nombre ?? "").localeCompare(b.ubicacion?.nombre ?? "", "es"))
+        || (cat.get(a.categoria_id) ?? "").localeCompare(cat.get(b.categoria_id) ?? "", "es") || a.numero.localeCompare(b.numero));
+      await pdfListado(titulo, lineas, ordenados, (id) => cat.get(id), !u);
+    } catch (e) {
+      avisar(mensajeError(e));
+    } finally {
+      setGenerandoPdf(false);
+    }
+  }
+
   return (
     <section className="view">
       <div className="panel">
@@ -164,6 +204,9 @@ export function Listado() {
             )}
             <button type="button" className="btn" onClick={() => void exportar()} disabled={exportando}>
               {exportando ? "Preparando…" : "Exportar planilla (CSV)"}
+            </button>
+            <button type="button" className="btn primary" onClick={() => void descargarPdf()} disabled={generandoPdf || filas === null || total === 0}>
+              {generandoPdf ? "Generando…" : "Descargar PDF"}
             </button>
           </div>
         </div>

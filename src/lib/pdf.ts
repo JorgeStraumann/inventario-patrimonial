@@ -21,7 +21,7 @@ export interface ReportePdf {
   /** Totales destacados (ej. "Verdes: 12"), con su color. */
   resumen?: { texto: string; color?: ColorPdf }[];
   columnas: ColumnaPdf[];
-  filas: string[][];
+  filas: (string | number | null | undefined)[][];
   /** Color de fondo de cada fila (mismo orden que `filas`). */
   colores?: (ColorPdf | null)[];
   /** La primera columna es una casilla vacía para tildar a mano. */
@@ -49,9 +49,9 @@ const EXTRA_WINANSI = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•
 const REEMPLAZOS: Record<string, string> = { "→": "->", "←": "<-", "✓": "", "✔": "", "≥": ">=", "≤": "<=" };
 
 /** Deja el texto en caracteres que el PDF puede mostrar (lo demás se cambia por "?"). */
-export function textoPdf(s: string): string {
+export function textoPdf(s: string | number | null | undefined): string {
   let out = "";
-  for (const ch of s.normalize("NFC")) {
+  for (const ch of String(s ?? "").normalize("NFC")) {
     const c = ch.codePointAt(0) ?? 0;
     if (ch in REEMPLAZOS) out += REEMPLAZOS[ch];
     else if ((c >= 0x20 && c <= 0x7e) || (c >= 0xa0 && c <= 0xff) || EXTRA_WINANSI.has(ch)) out += ch;

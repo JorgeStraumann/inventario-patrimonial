@@ -92,3 +92,25 @@ export async function pdfPlanilla(ubicacion: UbicacionResumen, bienes: BienFila[
     firmas: ["Controló", "Responsable de la oficina"],
   });
 }
+
+/** Lo que muestra el listado con los filtros aplicados (ej. todo lo de una oficina). */
+export async function pdfListado(titulo: string, lineas: string[], bienes: BienFila[], nombreCategoria: (id: string) => string | undefined,
+  conUbicacion: boolean): Promise<void> {
+  await descargarPdf({
+    archivo: titulo,
+    titulo,
+    lineas: [...lineas, `${bienes.length} ${bienes.length === 1 ? "bien" : "bienes"}`],
+    columnas: [
+      { titulo: "Número", ancho: 34, mono: true },
+      { titulo: "Categoría", ancho: 34 },
+      { titulo: "Descripción" },
+      { titulo: "Marca / modelo", ancho: 38 },
+      { titulo: "Serie", ancho: 28 },
+      ...(conUbicacion ? [{ titulo: "Ubicación", ancho: 40 }] : []),
+      { titulo: "Situación", ancho: 32 },
+    ],
+    filas: bienes.map((b) => [b.numero, nombreCategoria(b.categoria_id) ?? "", b.descripcion, [b.marca, b.modelo].filter(Boolean).join(" "), b.serie,
+      ...(conUbicacion ? [b.ubicacion?.nombre ?? ""] : []), b.detalle_ubicacion]),
+    horizontal: true,
+  });
+}
