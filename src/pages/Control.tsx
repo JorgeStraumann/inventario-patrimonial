@@ -13,6 +13,7 @@ import { buscarEnLista, cargarPendientes, conTiempo, esErrorDeRed, guardarPendie
 import { canonNumero, claveDe, clavesCandidatas, extraerNumero } from "../lib/numero";
 import { descargarCsv, fmtFechaHora, pitido } from "../lib/descarga";
 import { mensajeError } from "../lib/supabase";
+import { pdfInventario } from "../lib/pdfReportes";
 import { ESTADOS, SITUACIONES, textoUbicacion, UNIDADES, type BienFila, type Estado } from "../lib/tipos";
 
 // ---------- lista de controles + iniciar uno nuevo ----------
@@ -131,7 +132,8 @@ interface FilaImagen {
 
 export function ControlDetalle() {
   const { id = "" } = useParams();
-  const { puedeEditar, esAdmin, perfil, categorias } = useSesion();
+  const { puedeEditar, esAdmin, perfil, categorias, ubicaciones } = useSesion();
+  const [generandoPdf, setGenerandoPdf] = useState(false);
   const navegar = useNavigate();
   const avisar = useAviso();
   const conFoco = useConFoco();
@@ -559,6 +561,15 @@ export function ControlDetalle() {
           {abierto && pendientes.length > 0 && <span className="note aviso">Para cerrar, primero tienen que subirse las {pendientes.length} lecturas hechas sin señal.</span>}
           <button type="button" className="btn" onClick={exportar}>Exportar (CSV)</button>
           <button type="button" className="btn" onClick={() => window.print()}>Imprimir</button>
+          <button type="button" className="btn" disabled={generandoPdf} onClick={() => {
+            setGenerandoPdf(true);
+            pdfInventario(control, filas.map((f) => ({
+              numero: f.numero, color: f.color, descripcion: f.descripcion, detalle: f.detalle,
+              resultado: f.color === "verde" ? "Verde" : f.color === "amarillo" ? "Amarillo" : f.color === "rojo" ? "Rojo"
+                : f.item?.resultado === "no_registrado" ? "No registrado" : f.bienId ? "Sin leer" : "Pendiente de subir",
+            })), { usuario, ubicacion: ubicaciones.find((u) => u.id === control.ubicacion_id) ?? null })
+              .catch((e: unknown) => avisar(mensajeError(e))).finally(() => setGenerandoPdf(false));
+          }}>{generandoPdf ? "Generando…" : "Descargar PDF"}</button>
           {(esAdmin || (control.estado === "abierto" && control.usuario === perfil?.id)) && (
             <BotonConfirmar confirmar="¿Eliminar el inventario?" onConfirm={() => void eliminar()}>Eliminar</BotonConfirmar>
           )}

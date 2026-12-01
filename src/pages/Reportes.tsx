@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useSesion } from "../hooks/sesion";
 import { Cargando, enEdificio, Etiqueta, SelectorEdificio, SelectorUbicacion, SIN_EDIFICIO, useAviso } from "../components/ui";
-import { FILTROS_VACIOS, todosLosBienes } from "../lib/datos";
-import { DIMENSIONES, iniciarControl, listarControles, reporteAgrupado, reporteMovimientos, reporteNube, ubicacionesSinControl,
+import { bienesPorIds, FILTROS_VACIOS, nombresDe, todosLosBienes } from "../lib/datos";
+import { filasInventarioCerrado, pdfInventario, pdfPlanilla } from "../lib/pdfReportes";
+import { DIMENSIONES, iniciarControl, listarControles, obtenerControl, reporteAgrupado, reporteMovimientos, reporteNube, ubicacionesSinControl,
   type Control, type Dimension, type FilaAgrupada, type FilaMovimiento, type FilaNube, type FiltrosReporte, type UbicacionSinControl } from "../lib/reportes";
 import { descargarCsv, fmtFecha, fmtFechaHora, hoy, rangoMes } from "../lib/descarga";
 import { mensajeError } from "../lib/supabase";
@@ -292,6 +293,7 @@ function Planilla() {
   const [edif, setEdif] = useState("");
   const [bienes, setBienes] = useState<BienFila[] | null>(null);
   const [cargando, setCargando] = useState(false);
+  const [generando, setGenerando] = useState(false);
   const u = ubicaciones.find((x) => x.nombre.toLowerCase() === ubic.trim().toLowerCase());
 
   useEffect(() => {
@@ -324,7 +326,12 @@ function Planilla() {
             onClick={() => descargarCsv(`planilla-${u?.nombre.replace(/[^\w]+/g, "-") ?? ""}`, ["Número", "Categoría", "Descripción", "Marca", "Modelo", "Serie", "Situación", "Estado"],
               ordenados.map((b) => [b.numero, cat.get(b.categoria_id) ?? "", b.descripcion, b.marca, b.modelo, b.serie, b.detalle_ubicacion, ESTADOS[b.estado]]))}>
             Exportar (CSV)</button>
-          <button type="button" className="btn" disabled={!ordenados.length} onClick={() => window.print()}>Imprimir / PDF</button>
+          <button type="button" className="btn" disabled={!ordenados.length} onClick={() => window.print()}>Imprimir</button>
+          <button type="button" className="btn primary" disabled={!u || !ordenados.length || generando} onClick={() => {
+            if (!u) return;
+            setGenerando(true);
+            pdfPlanilla(u, ordenados, (id) => cat.get(id)).catch((e: unknown) => avisar(mensajeError(e))).finally(() => setGenerando(false));
+          }}>{generando ? "Generando…" : "Descargar PDF"}</button>
         </div>
       </div>
       <div className="grid2 no-print">
@@ -374,7 +381,8 @@ function ReporteControles() {
   const [fNro, setFNro] = useState("");
   const [fUbic, setFUbic] = useState("");
   const [fEdif, setFEdif] = useState("");
-  const { ubicaciones } = useSesion();
+  const [generando, setGenerando] = useState<string | null>(null);
+  const { ubicaciones, categorias } = useSesion();
   const edificioDe = (ubicacionId: string) => ubicaciones.find((u) => u.id === ubicacionId) ?? { edificio: "" };
 
   useEffect(() => {
@@ -394,6 +402,27 @@ function ReporteControles() {
     return enEdificio(edificioDe(c.ubicacion_id), fEdif);
   });
   const pendientesFiltrados = pendientes?.filter((p) => enEdificio(p, fEdif)) ?? null;
+
+  // PDF con el resultado de un inventario (la "imagen" de esa oficina en verde, amarillo y rojo).
+  async function descargarInventario(id: string) {
+    setGenerando(id);
+    try {
+      const r = await obtenerControl(id);
+      if (!r) throw new Error("No encontré ese inventario.");
+      const ids = [...new Set(r.items.map((i) => i.bien_id).filter((x): x is string => !!x))];
+      const [bienes, nombres] = await Promise.all([bienesPorIds(ids), nombresDe([r.control.usuario])]);
+      const porId = new Map(bienes.map((b) => [b.id, b]));
+      const nombreCat = (cid: string) => categorias.find((c) => c.id === cid)?.nombre;
+      await pdfInventario(r.control, filasInventarioCerrado(r.control, r.items, porId, nombreCat), {
+        usuario: r.control.usuario ? nombres.get(r.control.usuario) : undefined,
+        ubicacion: ubicaciones.find((x) => x.id === r.control.ubicacion_id) ?? null,
+      });
+    } catch (e) {
+      avisar(mensajeError(e));
+    } finally {
+      setGenerando(null);
+    }
+  }
 
   async function controlar(ubicacionId: string) {
     try {
@@ -427,7 +456,7 @@ function ReporteControles() {
         {controles === null ? <Cargando /> : cerrados.length === 0 ? <p className="note">No hay inventarios cerrados con esos filtros. Se hacen desde <Link to="/control">Inventarios</Link>.</p> : (
           <div className="tabla-scroll alto">
             <table className="tabla">
-              <thead><tr><th className="num">N°</th><th>Inicio</th><th>Finalización</th><th>Ubicación</th><th className="num">Esperados</th><th className="num t-verde">Verdes</th><th className="num t-rojo">Rojos</th><th className="num t-amarillo">Amarillos</th><th className="num">No regist.</th></tr></thead>
+              <thead><tr><th className="num">N°</th><th>Inicio</th><th>Finalización</th><th>Ubicación</th><th className="num">Esperados</th><th className="num t-verde">Verdes</th><th className="num t-rojo">Rojos</th><th className="num t-amarillo">Amarillos</th><th className="num">No regist.</th><th className="no-print" /></tr></thead>
               <tbody>
                 {cerrados.map((c) => (
                   <tr key={c.id} className="clic" onClick={() => navegar(`/control/${c.id}`)}>
@@ -437,6 +466,10 @@ function ReporteControles() {
                     <td>{c.ubicacion_nombre}</td>
                     <td className="num">{c.esperados}</td><td className="num">{c.encontrados}</td>
                     <td className="num">{c.faltantes}</td><td className="num">{c.sobrantes}</td><td className="num">{c.no_registrados}</td>
+                    <td className="no-print" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" className="link nowrap" disabled={generando !== null} onClick={() => void descargarInventario(c.id)}>
+                        {generando === c.id ? "Generando…" : "PDF"}</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
