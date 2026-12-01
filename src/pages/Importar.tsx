@@ -6,7 +6,9 @@ import { mensajeError } from "../lib/supabase";
 import { nombreUnidad } from "../lib/tipos";
 
 const MODOS: { valor: ModoImportacion; titulo: string; detalle: string }[] = [
-  { valor: "completar", titulo: "Agregar los nuevos y completar datos que falten (recomendado)",
+  { valor: "sincronizar", titulo: "Sincronizar con Easy Management (recomendado)",
+    detalle: "Agrega los nuevos. En los que ya existen, aplica lo que cambió en Easy desde la importación anterior (incluidos los traslados) y respeta lo que se hizo en la app. La primera vez solo completa datos vacíos y guarda el punto de partida." },
+  { valor: "completar", titulo: "Agregar los nuevos y completar datos que falten",
     detalle: "En los que ya existen completa lo vacío (modelo, serie, situación…) y toma la unidad ejecutora del archivo. Nunca cambia una ubicación ya cargada." },
   { valor: "nuevos", titulo: "Solo agregar los nuevos", detalle: "Los que ya existen quedan exactamente como están." },
   { valor: "actualizar", titulo: "Agregar los nuevos y pisar los existentes con el Excel",
@@ -66,7 +68,7 @@ function conLimite<T>(p: Promise<T>, ms: number): Promise<T> {
 export function Importar() {
   const { recargarCatalogos } = useSesion();
   const [estado, setEstado] = useState<Estado>({ paso: "elegir" });
-  const [modo, setModo] = useState<ModoImportacion>("completar");
+  const [modo, setModo] = useState<ModoImportacion>("sincronizar");
   const [error, setError] = useState<string | null>(null);
   const cancelar = useRef(false);
 
@@ -189,7 +191,7 @@ export function Importar() {
           {estado.interrumpido ? <p className="err-text" role="alert">{estado.interrumpido}</p> : <div className="banner">Importación terminada.</div>}
           <dl className="kv">
             <div className="kv-row"><dt>Nuevos</dt><dd>{estado.resultado.insertados.toLocaleString("es-UY")}</dd></div>
-            <div className="kv-row"><dt>{modo === "completar" ? "Completados" : "Actualizados"}</dt><dd>{estado.resultado.actualizados.toLocaleString("es-UY")}</dd></div>
+            <div className="kv-row"><dt>{modo === "completar" ? "Completados" : modo === "sincronizar" ? "Con cambios desde Easy" : "Actualizados"}</dt><dd>{estado.resultado.actualizados.toLocaleString("es-UY")}</dd></div>
             <div className="kv-row"><dt>Ya existían (sin cambios)</dt><dd>{estado.resultado.omitidos.toLocaleString("es-UY")}</dd></div>
             <div className="kv-row"><dt>Con error</dt><dd>{estado.resultado.errores.length}</dd></div>
           </dl>

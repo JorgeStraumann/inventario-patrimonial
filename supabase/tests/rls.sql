@@ -328,6 +328,37 @@ begin
   end;
 end $$;
 
+-- ---------- sincronización con Easy Management ----------
+do $$
+declare r jsonb;
+begin
+  insert into public.ubicaciones (nombre) values ('EASY D1'), ('EASY D2'), ('EASY D3'), ('APP D9');
+  -- 1ª importación (bien nuevo): queda la base de lo que dice Easy
+  r := public.importar_bienes('[{"fila": 1, "numero": "R00000055501", "tipo": "Monitor", "marca": "HP", "ubicacion": "EASY D1", "unidad_ejecutora": "CRR"}]'::jsonb, 'sincronizar');
+  assert (r ->> 'insertados')::int = 1, 'sync inserta: ' || r::text;
+  -- en la app: se traslada y se corrige la marca
+  perform public.trasladar_bien((select id from public.bienes where numero = 'R00000055501'), (select id from public.ubicaciones where nombre = 'APP D9'), '', 'inventario');
+  update public.bienes set marca = 'HP INC' where numero = 'R00000055501';
+  -- Easy no cambió nada: se respeta la app
+  r := public.importar_bienes('[{"fila": 1, "numero": "R00000055501", "tipo": "Monitor", "marca": "HP", "ubicacion": "EASY D1", "unidad_ejecutora": "CRR"}]'::jsonb, 'sincronizar');
+  assert (r ->> 'omitidos')::int = 1, 'sin cambios en Easy: ' || r::text;
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'R00000055501') = 'APP D9', 'respeta el traslado de la app';
+  assert (select marca from public.bienes where numero = 'R00000055501') = 'HP INC', 'respeta la corrección de la app';
+  -- en Easy lo mueven a D3 y cambian el modelo: se aplica
+  r := public.importar_bienes('[{"fila": 1, "numero": "R00000055501", "tipo": "Monitor", "marca": "HP", "modelo": "V24", "ubicacion": "EASY D3", "unidad_ejecutora": "CRR"}]'::jsonb, 'sincronizar');
+  assert (r ->> 'actualizados')::int = 1, 'cambio en Easy: ' || r::text;
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'R00000055501') = 'EASY D3', 'aplica el traslado de Easy';
+  assert (select modelo from public.bienes where numero = 'R00000055501') = 'V24', 'aplica el cambio de Easy';
+  assert (select marca from public.bienes where numero = 'R00000055501') = 'HP INC', 'lo que Easy no cambió sigue como en la app';
+  assert exists (select 1 from public.movimientos m join public.bienes b on b.id = m.bien_id
+                  where b.numero = 'R00000055501' and m.tipo = 'traslado' and m.nota = 'Movido en Easy Management (sincronización)'), 'historial del traslado de Easy';
+  -- un bien importado antes sin base: la 1ª sincronización no lo mueve (como completar)
+  r := public.importar_bienes('[{"fila": 2, "numero": "R00000006529", "tipo": "Monitor", "ubicacion": "EASY D2"}]'::jsonb, 'sincronizar');
+  assert (select u.nombre from public.bienes b join public.ubicaciones u on u.id = b.ubicacion_id where b.numero = 'R00000006529') <> 'EASY D2',
+    'sin base previa no se mueve';
+  assert exists (select 1 from public.easy_espejo e join public.bienes b on b.id = e.bien_id where b.numero = 'R00000006529'), 'queda la base';
+end $$;
+
 -- ---------- remitos (como admin) ----------
 insert into public.ubicaciones (nombre) values ('DEPOSITO REMITO');
 do $$

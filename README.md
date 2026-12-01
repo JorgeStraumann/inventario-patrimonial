@@ -60,6 +60,7 @@ el primero: **SQL Editor → New query → pegar → Run**. Si ya corriste uno, 
 | `20261204000001_filtro_edificio.sql` | Filtro por edificio (Palacio, Anexo...) en el reporte agrupado |
 | `20261205000001_marcado_manual.sql` | Inventario: marcar un bien como encontrado a mano (queda registrado) |
 | `20261206000001_renumerar_y_nube.sql` | Cambiar el número de un bien (re-etiquetado) y reporte de la Nube |
+| `20261207000001_sincronizar_easy.sql` | Modo "sincronizar" con Easy Management (aplica lo que cambió allá y respeta lo hecho en la app) |
 
 ### 2. Publicación (Netlify)
 
@@ -80,8 +81,9 @@ Para cada compañero: crealo en Supabase (**Authentication → Users → Add use
 1. En Easy Management exportar a Excel **Todos los Activos desde 2017** y/o **Todos por Uni. Ejecutora** (uno por unidad:
    CA, CSS, CRR). El segundo trae además sucursal, modelo, unidad ejecutora, situación y si tenía foto.
 2. En la app: **Admin → Importar**, elegir el Excel, revisar el resumen e **Importar**.
-   Unos 27.000 activos tardan pocos minutos. Se puede repetir: nunca duplica. El modo recomendado, **completar**,
-   agrega lo nuevo y completa datos vacíos de lo existente sin mover nunca un bien de ubicación.
+   Unos 27.000 activos tardan pocos minutos. Se puede repetir: nunca duplica. El modo recomendado, **sincronizar**,
+   agrega lo nuevo, aplica lo que cambió en Easy desde la importación anterior (también traslados) y respeta lo hecho
+   en la app. Para mantener sincronizado: importar los tres Excel por unidad ejecutora, por ejemplo una vez por semana.
 3. Al final la app lista las filas con problemas (números mal escritos) y los números repetidos en dos activos, para corregir.
 
 - Los **tipos** pasan a ser categorías; los **depósitos**, ubicaciones ("NUBE INVENTARIOS" cuenta como *sin ubicar*);

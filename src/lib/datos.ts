@@ -267,7 +267,7 @@ export interface ResultadoLote {
   errores: { fila: number | null; numero: string | null; motivo: string }[];
 }
 
-export type ModoImportacion = "nuevos" | "completar" | "actualizar";
+export type ModoImportacion = "sincronizar" | "nuevos" | "completar" | "actualizar";
 
 export async function importarLote(filas: FilaImportacion[], modo: ModoImportacion): Promise<ResultadoLote> {
   const { data, error } = await supabase.rpc("importar_bienes", { p_filas: filas, p_modo: modo });
