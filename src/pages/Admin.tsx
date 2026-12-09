@@ -8,9 +8,10 @@ import { mensajeError } from "../lib/supabase";
 import { ROLES, type Rol, type UsuarioAdmin } from "../lib/tipos";
 import { Importar } from "./Importar";
 import { Ubicaciones } from "./Ubicaciones";
+import { ImportarPlanos } from "./Planos";
 
-type Pestana = "usuarios" | "categorias" | "ubicaciones" | "importar";
-const PESTANAS: [Pestana, string][] = [["usuarios", "Usuarios"], ["categorias", "Categorías"], ["ubicaciones", "Ubicaciones"], ["importar", "Importar"]];
+type Pestana = "usuarios" | "categorias" | "ubicaciones" | "importar" | "planos";
+const PESTANAS: [Pestana, string][] = [["usuarios", "Usuarios"], ["categorias", "Categorías"], ["ubicaciones", "Ubicaciones"], ["importar", "Importar"], ["planos", "Planos"]];
 
 export function Admin() {
   const [params] = useSearchParams();
@@ -27,6 +28,7 @@ export function Admin() {
       {pestana === "categorias" && <Categorias />}
       {pestana === "ubicaciones" && <Ubicaciones />}
       {pestana === "importar" && <Importar />}
+      {pestana === "planos" && <ImportarPlanos />}
     </section>
   );
 }

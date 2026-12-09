@@ -15,6 +15,7 @@ import { ControlDetalle, Controles } from "./pages/Control";
 import { Reportes } from "./pages/Reportes";
 import { NuevoRemito, Remitos, VerRemito } from "./pages/Remitos";
 import { Actualizar } from "./pages/Actualizar";
+import { Planos } from "./pages/Planos";
 
 function Encabezado() {
   const { puedeEditar, esAdmin } = useSesion();
@@ -30,6 +31,7 @@ function Encabezado() {
           <NavLink to="/listado">Listado</NavLink>
           <NavLink to="/remitos">Remitos</NavLink>
           <NavLink to="/control">Inventarios</NavLink>
+          <NavLink to="/planos">Planos</NavLink>
           <NavLink to="/reportes">Reportes</NavLink>
           {puedeEditar && <NavLink to="/nuevo">+ Nuevo</NavLink>}
           {esAdmin && <NavLink to="/admin">Admin</NavLink>}
@@ -84,6 +86,7 @@ function Rutas() {
           <Route path="/control" element={<Controles />} />
           <Route path="/control/:id" element={<ControlDetalle />} />
           <Route path="/reportes" element={<Reportes />} />
+          <Route path="/planos" element={<Planos />} />
           <Route path="/remitos" element={<Remitos />} />
           <Route path="/actualizar" element={puedeEditar ? <Actualizar /> : <Navigate to="/" replace />} />
           <Route path="/remitos/nuevo" element={puedeEditar ? <NuevoRemito /> : <Navigate to="/remitos" replace />} />

@@ -456,5 +456,72 @@ do $$ begin
   assert (select count(*) from public.remitos) = 0, 'sin acceso no ve remitos';
 end $$;
 
+-- ---------- planos ----------
+do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false); end $$;
+do $$
+declare n integer;
+begin
+  n := public.importar_plano('{"clave":"anexo-1","edificio":"Anexo Palacio Legislativo","piso":"Primer piso","orden":12,
+    "ancho":1950,"alto":590,"zonas":[{"codigo":"101","nombre":"Despacho 101","poligono":[[0,0],[10,0],[10,10]],"x":5,"y":5},
+    {"codigo":"102","nombre":"","poligono":[[20,0],[30,0],[30,10]],"x":25,"y":5,"punto":true}]}'::jsonb);
+  assert n = 2, 'importa las zonas';
+  n := public.importar_plano('{"clave":"anexo-1","edificio":"Anexo Palacio Legislativo","piso":"1er piso","orden":12,
+    "ancho":1950,"alto":590,"zonas":[{"codigo":"999","poligono":[[0,0],[1,0],[1,1]],"x":0,"y":0}]}'::jsonb);
+  assert n = 0, 'reimportar no pisa las zonas marcadas';
+  assert (select piso from public.planos where clave = 'anexo-1') = '1er piso', 'reimportar actualiza el plano';
+  assert (select count(*) from public.plano_zonas) = 2, 'siguen las dos zonas';
+  insert into storage.objects (bucket_id, name) values ('planos', 'anexo-1.webp');
+end $$;
+
+do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false); end $$;
+do $$ begin
+  update public.plano_zonas set estado = 'amarillo', nota = 'Faltan los muebles del fondo',
+         ubicacion_id = (select id from public.ubicaciones where nombre = '137 PRESIDENCIA CCRR'), nombre = 'Presidencia'
+   where codigo = '101';
+  assert (select estado from public.plano_zonas where codigo = '101') = 'amarillo', 'el editor marca';
+  assert (select actualizado_por from public.plano_zonas where codigo = '101') = '00000000-0000-0000-0000-0000000000e1', 'queda quién marcó';
+  assert (select actualizado_por_nombre from public.zonas_de_plano((select id from public.planos where clave = 'anexo-1'))
+           where codigo = '101') = 'Editor', 'nombre de quién marcó';
+  assert (select ubicacion_nombre from public.zonas_de_plano((select id from public.planos where clave = 'anexo-1'))
+           where codigo = '101') = '137 PRESIDENCIA CCRR', 'ubicación vinculada';
+  begin
+    update public.plano_zonas set poligono = '[[0,0],[5,0],[5,5]]' where codigo = '101';
+    raise exception 'FALLA: el editor cambió el dibujo';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
+  begin
+    insert into public.plano_zonas (plano_id, poligono, x, y) select id, '[[0,0],[1,0],[1,1]]', 0, 0 from public.planos;
+    raise exception 'FALLA: el editor creó una zona';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.importar_plano('{"clave":"x","edificio":"x","piso":"x","orden":0,"ancho":1,"alto":1}'::jsonb);
+    raise exception 'FALLA: el editor importó un plano';
+  exception when raise_exception then
+    if sqlerrm like 'FALLA%' then raise; end if;
+  end;
+  begin
+    insert into storage.objects (bucket_id, name) values ('planos', 'otro.webp');
+    raise exception 'FALLA: el editor subió un plano';
+  exception when insufficient_privilege then null;
+  end;
+  assert (select count(*) from storage.objects where bucket_id = 'planos') = 1, 'el editor ve la imagen del plano';
+end $$;
+
+do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false); end $$;
+do $$ begin
+  update public.plano_zonas set estado = 'rojo' where codigo = '101';
+  assert (select estado from public.plano_zonas where codigo = '101') = 'amarillo', 'consulta no marca';
+  assert (select count(*) from public.zonas_de_plano((select id from public.planos where clave = 'anexo-1'))) = 2, 'consulta ve las zonas';
+end $$;
+
+do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f2', false); end $$;
+do $$ begin
+  assert (select count(*) from public.planos) = 0, 'sin acceso no ve planos';
+  assert (select count(*) from public.plano_zonas) = 0, 'sin acceso no ve zonas';
+  assert (select count(*) from storage.objects where bucket_id = 'planos') = 0, 'sin acceso no ve imágenes';
+end $$;
+
 reset role;
 select 'RLS OK' as resultado;

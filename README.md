@@ -15,6 +15,10 @@ App web instalable para identificar los bienes del Parlamento escaneando su etiq
 - **Inventarios**: se abre el inventario de una oficina y se escanea lo que hay. Verde = leído y es de acá; amarillo =
   está acá pero es de otro lugar; rojo = era de acá y no apareció. Al cerrar, los amarillos pasan a la oficina y los
   rojos van a NUBE INVENTARIOS marcados "NO SE ENCONTRO EN EL LUGAR". Cada inventario queda numerado.
+- **Planos** (Planos): las plantas del Palacio y del Anexo con cada despacho delineado. Se toca un despacho y se marca
+  verde (inventario realizado), amarillo (empezado, sin terminar), rojo (sin hacer) o gris (no aplica), con notas.
+  Si se vincula a su ubicación de la lista, el color sale solo de sus inventarios y desde ahí se ven sus bienes, se
+  empieza el inventario o se baja la planilla en PDF. Cada piso muestra su avance.
 - **Actualizar características**: escanear y cambiar rápido observaciones, sol. de gasto, unidad ejecutora o estado.
 - **Inventario sin señal**: las lecturas se guardan en el aparato y se suben solas cuando vuelve la conexión.
 - **Cambiar número** de un bien (etiqueta rota o repetida) conservando historial y fotos; el número viejo se sigue encontrando.
@@ -88,6 +92,13 @@ Para cada compañero: crealo en Supabase (**Authentication → Users → Add use
 
 - Los **tipos** pasan a ser categorías; los **depósitos**, ubicaciones ("NUBE INVENTARIOS" cuenta como *sin ubicar*);
   el código de la columna **UBICACION** se guarda en cada bien como dato del sistema anterior.
+
+### 3c. Cargar los planos
+
+Los planos **no están en este repositorio** (es público): se guardan en la base (bucket privado `planos`), visibles solo
+para usuarios de la app. En **Admin → Planos** se elige el archivo `planos-parlamento.json` (imágenes de cada planta y
+sus despachos) y se cargan. Repetir la carga actualiza las imágenes sin borrar lo marcado. Un administrador puede
+dibujar despachos que falten o corregir un contorno desde la misma pantalla de Planos.
 
 ### 4. Instalar en los Bluebird / celulares
 
