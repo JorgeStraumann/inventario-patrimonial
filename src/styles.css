@@ -422,9 +422,45 @@ main:has(.planos) { max-width: 1280px; }
 .z-no_aplica { fill: var(--z-no_aplica); stroke: var(--z-no_aplica); fill-opacity: 0.22; }
 .zona.sel { stroke: #10201c; stroke-width: 3.5px; fill-opacity: 0.62; }
 .zona.atenuada { fill-opacity: 0.06; stroke-opacity: 0.2; }
-.trazo polygon { fill: rgba(13, 90, 84, 0.2); stroke: #0d5a54; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-dasharray: 6 4; }
-.trazo circle { fill: #0d5a54; }
-.dibujo { border-color: var(--accent); }
+.zona.fondo { pointer-events: none; fill-opacity: 0.15; stroke-opacity: 0.35; }
+/* Dibujo de contornos: colores fijos (el plano es siempre blanco, también en modo oscuro). */
+.trazo { --tz: #0b5cad; --tz-inicio: #1f8a4c; }
+.trazo-relleno { fill: rgba(11, 92, 173, 0.12); stroke: none; pointer-events: none; }
+.trazo-relleno.cerrado { fill: rgba(11, 92, 173, 0.24); }
+.trazo-lado { fill: none; stroke: var(--tz); stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.trazo-cierre { fill: none; stroke: var(--tz-inicio); opacity: 0.8; pointer-events: none; }
+.trazo-proximo, .trazo-proximo-rect { fill: none; stroke: #e0720b; pointer-events: none; }
+.trazo-proximo-rect { fill: rgba(224, 114, 11, 0.1); }
+.trazo-punto, .trazo-medio { cursor: grab; }
+.trazo-punto .toque, .trazo-medio .toque { fill: transparent; stroke: none; }
+.trazo-punto circle:not(.toque):not(.aro) { fill: #fff; stroke: var(--tz); stroke-width: 2.5px; }
+.trazo-punto text { font: 700 11px/1 var(--f-body); fill: var(--tz); text-anchor: middle; pointer-events: none; }
+.trazo-punto.inicio circle:not(.toque):not(.aro) { fill: var(--tz-inicio); stroke: #fff; }
+.trazo-punto.inicio text { fill: #fff; }
+.trazo-punto.ultimo circle:not(.toque):not(.aro) { fill: var(--tz); stroke: #fff; stroke-width: 3px; }
+.trazo-punto.ultimo text { fill: #fff; font-size: 13px; }
+.trazo-punto.ultimo.inicio circle:not(.toque):not(.aro) { fill: var(--tz-inicio); }
+.trazo-punto .aro { fill: none; stroke: #e0720b; stroke-width: 3px; animation: latido 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.trazo-punto.cerrable circle:not(.toque):not(.aro) { stroke: #fff; stroke-width: 3px; filter: drop-shadow(0 0 3px rgba(31, 138, 76, 0.9)); }
+@keyframes latido { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .trazo-punto .aro { animation: none; } }
+.trazo-medio circle:not(.toque) { fill: #fff; stroke: var(--tz); stroke-width: 1.5px; opacity: 0.9; }
+.trazo-medio path { stroke: var(--tz); stroke-width: 1.8px; }
+.trazo-medio:hover circle:not(.toque) { fill: #dbe9f7; }
+.hoja-zona.dibujo { border-color: var(--accent); border-width: 2px; }
+.dibujo .segmented { display: flex; }
+.dibujo .segmented button { flex: 1; }
+@media (max-width: 1099px) {
+  .hoja-zona.dibujo { max-height: 42vh; gap: 10px; padding-top: 10px; }
+  .dibujo .solo-ancho { display: none; }
+  .dibujo .paso { font-size: 0.95rem; padding: 8px 10px; }
+}
+.dibujo-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.paso { margin: 0; display: flex; gap: 12px; align-items: center; font-size: 1.05rem; font-weight: 600; background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; }
+.paso b { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-family: var(--f-display); }
+.visor-deshacer { position: absolute; left: 10px; top: 10px; display: grid; grid-template-columns: auto auto; column-gap: 6px; align-items: center; justify-items: start; max-width: min(60%, 320px); min-height: 44px; padding: 6px 12px; background: #fff; color: #18201e; border-color: #d2d7cf; box-shadow: var(--shadow); text-align: left; }
+.visor-deshacer span { font-size: 1.2rem; grid-row: span 2; }
+.visor-deshacer small { grid-column: 2; font-weight: 500; color: #59645f; font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .lista-zonas summary { padding: 2px 0; }
 .zonas { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
 .zonas button { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; border: 0; background: none; padding: 8px 6px; border-radius: 8px; cursor: pointer; }

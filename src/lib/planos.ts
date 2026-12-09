@@ -270,3 +270,107 @@ export async function importarPlano(p: PlanoPaquete): Promise<number> {
   if (error) throw error;
   return Number(data);
 }
+
+// ---------- dibujo de contornos (zona nueva o ajuste de una existente) ----------
+
+export type ModoDibujo = "rect" | "poligono";
+
+export interface Dibujo {
+  /** null = zona nueva. */
+  zonaId: string | null;
+  modo: ModoDibujo;
+  puntos: Punto[];
+  /** Contorno terminado: los toques ya no agregan esquinas; se ajusta arrastrando. */
+  cerrado: boolean;
+  /** Estados anteriores, para "Deshacer". */
+  antes: { puntos: Punto[]; cerrado: boolean }[];
+}
+
+export function nuevoDibujo(zonaId: string | null, inicial: Punto[] = []): Dibujo {
+  return { zonaId, modo: inicial.length ? "poligono" : "rect", puntos: inicial, cerrado: inicial.length >= 3, antes: [] };
+}
+
+const conHistoria = (d: Dibujo): Dibujo => ({ ...d, antes: [...d.antes, { puntos: d.puntos, cerrado: d.cerrado }].slice(-50) });
+
+/** Un toque sobre el plano (vertice = índice del punto tocado, si se tocó uno). */
+export function tocarDibujo(d: Dibujo, p: Punto, vertice: number | null): Dibujo {
+  if (d.cerrado) return d;
+  if (d.modo === "rect") {
+    const a = d.puntos[0];
+    if (!a) return { ...conHistoria(d), puntos: [p] };
+    if (Math.abs(a[0] - p[0]) < 3 || Math.abs(a[1] - p[1]) < 3) return d;
+    return { ...conHistoria(d), puntos: rectangulo(a, p), cerrado: true };
+  }
+  if (vertice === 0 && d.puntos.length >= 3) return { ...conHistoria(d), cerrado: true };
+  if (vertice !== null) return d;
+  const ult = d.puntos[d.puntos.length - 1];
+  if (ult && Math.hypot(ult[0] - p[0], ult[1] - p[1]) < 2) return d;
+  return { ...conHistoria(d), puntos: [...d.puntos, p] };
+}
+
+export function cerrarDibujo(d: Dibujo): Dibujo {
+  return d.puntos.length >= 3 && !d.cerrado ? { ...conHistoria(d), cerrado: true } : d;
+}
+
+/** Antes de arrastrar un punto se guarda el estado (así "Deshacer" vuelve atrás el arrastre entero). */
+export function empezarArrastre(d: Dibujo): Dibujo {
+  return conHistoria(d);
+}
+
+export function moverVertice(d: Dibujo, i: number, p: Punto): Dibujo {
+  if (i < 0 || i >= d.puntos.length) return d;
+  return { ...d, puntos: d.puntos.map((q, j) => (j === i ? p : q)) };
+}
+
+/** Agrega una esquina en el medio del lado que empieza en el punto i. */
+export function insertarVertice(d: Dibujo, i: number, p: Punto): Dibujo {
+  const puntos = [...d.puntos];
+  puntos.splice(i + 1, 0, p);
+  return { ...conHistoria(d), puntos };
+}
+
+export function deshacerDibujo(d: Dibujo): Dibujo {
+  const prev = d.antes[d.antes.length - 1];
+  if (!prev) return d;
+  return { ...d, puntos: prev.puntos, cerrado: prev.cerrado, antes: d.antes.slice(0, -1) };
+}
+
+export function empezarDeNuevo(d: Dibujo, modo: ModoDibujo = d.modo): Dibujo {
+  return { ...conHistoria(d), modo, puntos: [], cerrado: false };
+}
+
+export function rectangulo(a: Punto, b: Punto): Punto[] {
+  const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
+
+function distSegmento(p: Punto, a: Punto, b: Punto): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+function dp(pts: Punto[], tol: number): Punto[] {
+  if (pts.length < 3) return pts;
+  const a = pts[0] as Punto, b = pts[pts.length - 1] as Punto;
+  let max = -1, idx = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = distSegmento(pts[i] as Punto, a, b);
+    if (d > max) { max = d; idx = i; }
+  }
+  if (max <= tol) return [a, b];
+  return [...dp(pts.slice(0, idx + 1), tol).slice(0, -1), ...dp(pts.slice(idx), tol)];
+}
+
+/** Menos esquinas para ajustar a mano un contorno detectado automáticamente (que trae muchos puntos). */
+export function simplificar(pol: Punto[], tol = 4): Punto[] {
+  if (pol.length <= 4) return pol;
+  const p0 = pol[0] as Punto;
+  let lejos = 0, max = -1;
+  pol.forEach((p, i) => { const d = Math.hypot(p[0] - p0[0], p[1] - p0[1]); if (d > max) { max = d; lejos = i; } });
+  const ida = dp(pol.slice(0, lejos + 1), tol);
+  const vuelta = dp([...pol.slice(lejos), p0], tol);
+  const out = [...ida.slice(0, -1), ...vuelta.slice(0, -1)];
+  return out.length >= 3 ? out : pol;
+}
